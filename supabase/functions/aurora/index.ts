@@ -31,7 +31,7 @@ async function matchesToken(value: string, token: string): Promise<boolean> {
   return difference === 0;
 }
 
-async function readMessages(request: Request): Promise<Message[]> {
+async function readPayload(request: Request) {
   const reader = request.body?.getReader();
   if (!reader) throw new Error("Corpo ausente");
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -42,7 +42,7 @@ async function readMessages(request: Request): Promise<Message[]> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > 32_000) {
+      if (size > 650_000) {
         await reader.cancel();
         throw new Error("Corpo grande demais");
       }
@@ -52,7 +52,12 @@ async function readMessages(request: Request): Promise<Message[]> {
   } finally {
     reader.releaseLock();
   }
-  const messages = JSON.parse(text)?.messages;
+  const payload = JSON.parse(text);
+  if (payload?.operation !== "transcribe" && size > 32_000) throw new Error("Corpo grande demais");
+  return payload;
+}
+
+function readMessages(messages: unknown): Message[] {
   if (!Array.isArray(messages) || messages.length > 7 || messages.length % 2 !== 1) {
     throw new Error("Histórico inválido");
   }
@@ -101,6 +106,65 @@ function parseAnswer(data: OpenAIResponse) {
   return { answer: answer.slice(0, 1800), sources: [...sources.values()].slice(0, 8) };
 }
 
+async function transcribe(payload: { audio?: unknown; city?: unknown }, key: string, upstream: typeof fetch) {
+  const { audio, city } = payload;
+  if (typeof audio !== "string" || audio.length < 60 || audio.length > 640_060) {
+    return json({ error: "Áudio inválido" }, 400);
+  }
+  let samples = new Uint8Array(0);
+  try {
+    samples = Uint8Array.from(atob(audio), (value) => value.charCodeAt(0));
+  } catch {
+    return json({ error: "Áudio inválido" }, 400);
+  }
+  if (new TextDecoder().decode(samples.subarray(0, 4)) !== "RIFF" ||
+      new TextDecoder().decode(samples.subarray(8, 12)) !== "WAVE") {
+    return json({ error: "Áudio inválido" }, 400);
+  }
+  const form = new FormData();
+  form.append("file", new Blob([samples], { type: "audio/wav" }), "pergunta.wav");
+  form.append("model", "gpt-4o-mini-transcribe");
+  form.append("language", "pt");
+  const local = typeof city === "string" && city.trim() ? " Cidade: " + city.trim().slice(0, 100) + "." : "";
+  form.append("prompt", "Português do Brasil. Preserve nomes próprios como Clô, CoisaPet e Cafelândia." + local);
+  const response = await upstream("https://api.openai.com/v1/audio/transcriptions", {
+    method: "POST", headers: { Authorization: `Bearer ${key}` },
+    body: form, signal: AbortSignal.timeout(25_000),
+  });
+  if (!response.ok) {
+    console.warn("OpenAI transcription HTTP", response.status);
+    return json({ error: "Transcrição indisponível" }, 502);
+  }
+  const result = await response.json();
+  return json({ transcript: typeof result?.text === "string" ? result.text.trim().slice(0, 1000) : "" });
+}
+
+async function speak(text: unknown, key: string, upstream: typeof fetch) {
+  if (typeof text !== "string" || !text.trim() || text.length > 1600) {
+    return json({ error: "Texto inválido" }, 400);
+  }
+  const response = await upstream("https://api.openai.com/v1/audio/speech", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(30_000),
+    body: JSON.stringify({
+      model: "gpt-4o-mini-tts", voice: "marin", input: text, response_format: "mp3",
+      instructions: "Fale em português brasileiro, com voz clara, acolhedora, tom natural e ritmo tranquilo. Evite um tom agudo ou teatral.",
+    }),
+  });
+  if (!response.ok) {
+    console.warn("OpenAI speech HTTP", response.status);
+    return json({ error: "Voz neural indisponível" }, 502);
+  }
+  const audio = new Uint8Array(await response.arrayBuffer());
+  if (audio.length > 1_450_000) return json({ error: "Áudio longo demais" }, 502);
+  const chunks: string[] = [];
+  for (let offset = 0; offset < audio.length; offset += 8192) {
+    chunks.push(String.fromCharCode(...audio.subarray(offset, offset + 8192)));
+  }
+  return json({ audio: btoa(chunks.join("")) });
+}
+
 export function createHandler(settings: Settings, upstream = fetch) {
   return async (request: Request): Promise<Response> => {
     if (request.method !== "POST") return json({ error: "Use POST" }, 405);
@@ -112,14 +176,22 @@ export function createHandler(settings: Settings, upstream = fetch) {
       return json({ error: "Token inválido" }, 401);
     }
 
-    let input: Message[];
+    let payload;
+    let input: Message[] = [];
     try {
-      input = await readMessages(request);
+      payload = await readPayload(request);
+      if (!payload?.operation) input = readMessages(payload?.messages);
     } catch {
       return json({ error: "Pergunta ou histórico inválido" }, 400);
     }
 
     try {
+      switch (payload?.operation) {
+        case "transcribe": return await transcribe(payload, apiKey, upstream);
+        case "speech": return await speak(payload.text, apiKey, upstream);
+        case undefined: break;
+        default: return json({ error: "Operação inválida" }, 400);
+      }
       const date = new Intl.DateTimeFormat("pt-BR", {
         dateStyle: "long", timeZone: "America/Sao_Paulo",
       }).format();
@@ -152,8 +224,8 @@ export function createHandler(settings: Settings, upstream = fetch) {
 
 if (import.meta.main) {
   Deno.serve(createHandler({
-    token: Deno.env.get("AURORA_TOKEN"),
-    apiKey: Deno.env.get("OPENAI_API_KEY"),
+    token: Deno.env.get("CLO_TOKEN") || Deno.env.get("AURORA_TOKEN"),
+    apiKey: Deno.env.get("CLO_OPENAI_API_KEY") || Deno.env.get("OPENAI_API_KEY"),
     model: Deno.env.get("OPENAI_MODEL"),
   }));
 }

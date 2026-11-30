@@ -2,6 +2,22 @@ package br.com.aurora;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.res.Configuration;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
+import android.view.WindowManager;
+import android.widget.CheckBox;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -20,13 +36,37 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public final class MainActivity extends Activity {
-    private TextView status;
+    private static final int BACKGROUND = Color.rgb(15, 17, 28);
+    private static final int SURFACE = Color.rgb(28, 31, 48);
+    private static final int TEXT = Color.rgb(246, 242, 255);
+    private static final int MUTED = Color.rgb(191, 194, 218);
+    private static final int ACCENT = Color.rgb(221, 207, 255);
+    private static final Locale PT = new Locale("pt", "BR");
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", PT);
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", PT);
+    private final ExecutorService dashboardNetwork = Executors.newSingleThreadExecutor();
+    private TextView status, clock, date, weather, weatherCity;
+    private Button listenButton;
+    private boolean isListening;
+    private boolean landscape;
+    private int forecastRequest;
+    private long nextForecast;
     private LinearLayout resultPanel;
     private Online.Answer rendered;
     private String renderedQuestion = "";
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
-            status.setText(VoiceService.status);
+            String state = VoiceService.status;
+            status.setText(state.length() > 100 ? "Respondendo…" : state);
+            if (android.os.SystemClock.elapsedRealtime() >= nextForecast) refreshWeather();
+            LocalDateTime now = LocalDateTime.now();
+            clock.setText(now.format(TIME));
+            date.setText(now.format(DATE));
+            boolean active = VoiceService.active;
+            if (active != isListening) {
+                isListening = active;
+                listenButton.setText(active ? "Desativar escuta" : "Ativar escuta");
+            }
             if (rendered != VoiceService.lastAnswer || !renderedQuestion.equals(VoiceService.lastQuestion)) {
                 rendered = VoiceService.lastAnswer;
                 renderedQuestion = VoiceService.lastQuestion;
@@ -38,35 +78,100 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        int padding = (int) (32 * getResources().getDisplayMetrics().density);
-        panel.setPadding(padding, padding * 2, padding, padding);
+        landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        getWindow().setStatusBarColor(BACKGROUND);
+        getWindow().setNavigationBarColor(BACKGROUND);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        LinearLayout panel = column();
+        panel.setBackgroundColor(BACKGROUND);
+        panel.setPadding(dp(24), dp(32), dp(24), dp(28));
+        panel.setOnApplyWindowInsetsListener((view, insets) -> {
+            panel.setPadding(dp(24) + insets.getSystemWindowInsetLeft(),
+                dp(12) + insets.getSystemWindowInsetTop(), dp(24) + insets.getSystemWindowInsetRight(),
+                dp(16) + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        panel.setFocusableInTouchMode(true);
 
-        TextView title = new TextView(this);
-        title.setText("Clô");
-        title.setTextSize(36);
-        panel.addView(title);
-        TextView role = new TextView(this);
-        role.setText("Atendente virtual da CoisaPet");
-        role.setTextSize(16);
-        panel.addView(role);
+        LinearLayout top = row();
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout brand = column();
+        TextView name = label("Clô", 32, TEXT);
+        name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        brand.addView(name);
+        brand.addView(label("Atendente virtual da CoisaPet", 14, MUTED));
+        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(button("Ajustes", false, view -> settings()));
+        panel.addView(top);
 
-        TextView instructions = new TextView(this);
-        instructions.setText("Diga “Oi, Clô” após ativar a escuta. Depois do bip, faça sua pergunta.");
-        instructions.setTextSize(17);
-        panel.addView(instructions);
-        status = new TextView(this);
-        status.setTextSize(17);
-        status.setPadding(0, padding, 0, padding);
-        panel.addView(status);
-        addButton(panel, "Ativar escuta", view -> activate());
-        addButton(panel, "Desativar escuta", view -> stopService(new Intent(this, VoiceService.class)));
+        LinearLayout grid = landscape ? row() : column();
+        panel.addView(grid);
+        LinearLayout glance = column();
+        LinearLayout talk = column();
+        if (landscape) {
+            grid.addView(glance, new LinearLayout.LayoutParams(0, -2, 1.05f));
+            LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 1f);
+            right.leftMargin = dp(16);
+            grid.addView(talk, right);
+        } else {
+            grid.addView(glance, new LinearLayout.LayoutParams(-1, -2));
+            grid.addView(talk, new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        LinearLayout timeCard = card(glance);
+        GradientDrawable timeBackground = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{Color.rgb(56, 42, 99), Color.rgb(30, 36, 64)});
+        timeBackground.setCornerRadius(dp(24));
+        timeCard.setBackground(timeBackground);
+        clock = label("", landscape ? 76 : 68, TEXT);
+        clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        clock.setSingleLine(true);
+        date = label("", 17, ACCENT);
+        timeCard.addView(clock);
+        timeCard.addView(date);
+
+        LinearLayout weatherCard = card(glance);
+        LinearLayout weatherRow = row();
+        weatherRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout weatherText = column();
+        weatherCity = label("Clima de hoje", 15, ACCENT);
+        weather = label("", 21, TEXT);
+        weatherText.addView(weatherCity);
+        weatherText.addView(weather);
+        weatherRow.addView(weatherText, new LinearLayout.LayoutParams(0, -2, 1));
+        weatherRow.addView(button("Cidade", false, view -> chooseCity()));
+        weatherCard.addView(weatherRow);
+
+        LinearLayout controls = card(talk);
+        status = label("", 15, ACCENT);
+        controls.addView(status);
+        listenButton = button("Ativar escuta", true, view -> {
+            if (VoiceService.active) stopService(new Intent(this, VoiceService.class));
+            else activate();
+        });
+        LinearLayout actions = row();
+        actions.addView(listenButton, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams manual = new LinearLayout.LayoutParams(-2, -2);
+        manual.leftMargin = dp(8);
+        actions.addView(button("Falar agora", false, view -> {
+            if (!VoiceService.active) {
+                Toast.makeText(this, "Ative a escuta primeiro.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            startService(new Intent(this, VoiceService.class).setAction("listen_once"));
+        }), manual);
+        controls.addView(actions, spaced(-1));
+        controls.addView(label("Diga “Oi, Clô” e fale depois do bip.", 14, MUTED));
         EditText question = new EditText(this);
         question.setHint("Digite uma pergunta");
         question.setSingleLine(true);
-        panel.addView(question);
-        addButton(panel, "Perguntar", view -> {
+        question.setTextColor(TEXT);
+        question.setHintTextColor(MUTED);
+        question.setBackgroundTintList(ColorStateList.valueOf(ACCENT));
+        LinearLayout composer = row();
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.addView(question, new LinearLayout.LayoutParams(0, -2, 1));
+        composer.addView(button("Enviar", false, view -> {
             String value = question.getText().toString().trim();
             if (value.isEmpty()) return;
             if (!VoiceService.active) {
@@ -78,22 +183,183 @@ public final class MainActivity extends Activity {
                 return;
             }
             startService(new Intent(this, VoiceService.class).setAction("ask").putExtra("question", value));
-        });
-        addButton(panel, "Configurar IA", view -> configure());
-        resultPanel = new LinearLayout(this);
-        resultPanel.setOrientation(LinearLayout.VERTICAL);
-        panel.addView(resultPanel);
+            question.setText("");
+            question.clearFocus();
+            getSystemService(android.view.inputmethod.InputMethodManager.class)
+                .hideSoftInputFromWindow(question.getWindowToken(), 0);
+        }));
+        controls.addView(composer, spaced(-1));
+        resultPanel = card(talk);
+        resultPanel.setVisibility(View.GONE);
+
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
         scroll.addView(panel);
         setContentView(scroll);
+        applyDeskMode();
+        refreshWeather();
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + .5f);
+    }
+
+    private LinearLayout column() {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+
+    private LinearLayout row() {
+        return new LinearLayout(this);
+    }
+
+    private TextView label(String content, int size, int color) {
+        TextView view = new TextView(this);
+        view.setText(content);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        return view;
+    }
+
+    private GradientDrawable surface(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private LinearLayout.LayoutParams spaced(int width) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, -2);
+        params.topMargin = dp(12);
+        return params;
+    }
+
+    private LinearLayout card(LinearLayout parent) {
+        LinearLayout view = column();
+        view.setPadding(dp(20), dp(16), dp(20), dp(16));
+        view.setBackground(surface(SURFACE, 24));
+        parent.addView(view, spaced(-1));
+        return view;
+    }
+
+    private Button button(String title, boolean primary, View.OnClickListener action) {
+        Button view = new Button(this);
+        view.setText(title);
+        view.setAllCaps(false);
+        view.setTextSize(14);
+        view.setTextColor(primary ? BACKGROUND : TEXT);
+        view.setMinimumHeight(dp(48));
+        view.setMinWidth(0);
+        view.setPadding(dp(14), 0, dp(14), 0);
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x449686BF),
+            surface(primary ? ACCENT : Color.rgb(51, 51, 77), 16), null));
+        view.setOnClickListener(action);
+        return view;
+    }
+
+    private void applyDeskMode() {
+        if (Online.preferences(this).getBoolean("desk", true)) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    private void settings() {
+        SharedPreferences prefs = Online.preferences(this);
+        new AlertDialog.Builder(this).setTitle("Ajustes da Clô")
+            .setItems(new String[]{"Configurar IA", "Voz e reconhecimento", "Tela de mesa", "Cidade do clima"},
+                (dialog, index) -> {
+                    switch (index) {
+                        case 0: configure(); break;
+                        case 1: voiceSettings(); break;
+                        case 2:
+                            new AlertDialog.Builder(this).setTitle("Tela de mesa")
+                                .setSingleChoiceItems(new String[]{"Manter a tela ligada", "Respeitar o tempo de tela do Android"},
+                                    prefs.getBoolean("desk", true) ? 0 : 1, (mode, choice) -> {
+                                        prefs.edit().putBoolean("desk", choice == 0).apply();
+                                        applyDeskMode();
+                                        mode.dismiss();
+                                    }).setNegativeButton("Cancelar", null).show();
+                            break;
+                        case 3: chooseCity(); break;
+                    }
+                }).show();
+    }
+
+    private void voiceSettings() {
+        SharedPreferences prefs = Online.preferences(this);
+        LinearLayout form = column();
+        form.setPadding(dp(20), 0, dp(20), 0);
+        String[] voices = {"Suave", "Natural", "Mais grave"};
+        Spinner choice = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, voices);
+        choice.setAdapter(adapter);
+        choice.setSelection(Math.max(0, Math.min(voices.length - 1, prefs.getInt("voice_style", 0))));
+        form.addView(choice);
+        CheckBox enhanced = new CheckBox(this);
+        enhanced.setText("Melhorar reconhecimento pela IA");
+        enhanced.setChecked(prefs.getBoolean("cloud_transcription", false));
+        form.addView(enhanced);
+        CheckBox neural = new CheckBox(this);
+        neural.setText("Usar voz neural da Clô");
+        neural.setChecked(prefs.getBoolean("cloud_voice", false));
+        form.addView(neural);
+        new AlertDialog.Builder(this).setTitle("Voz e reconhecimento")
+            .setMessage("As opções de IA precisam da função atualizada. O reconhecimento envia a pergunta gravada após o bip. A voz neural envia o texto da resposta. Essas consultas podem gerar cobrança.")
+            .setView(form).setNegativeButton("Cancelar", null).setPositiveButton("Salvar", (dialog, which) ->
+                prefs.edit().putInt("voice_style", choice.getSelectedItemPosition())
+                    .putBoolean("cloud_transcription", enhanced.isChecked())
+                    .putBoolean("cloud_voice", neural.isChecked()).apply()).show();
+    }
+
+    private void chooseCity() {
+        SharedPreferences prefs = Online.preferences(this);
+        EditText field = new EditText(this);
+        field.setHint("Ex.: Cafelândia, SP");
+        field.setSingleLine(true);
+        field.setText(prefs.getString("weather_city", ""));
+        new AlertDialog.Builder(this).setTitle("Cidade do clima").setMessage("Inclua a sigla do estado para distinguir cidades com o mesmo nome.")
+            .setView(field).setNegativeButton("Cancelar", null).setPositiveButton("Salvar", (dialog, which) -> {
+                prefs.edit().putString("weather_city", field.getText().toString().trim()).apply();
+                refreshWeather();
+            }).show();
+    }
+
+    private void refreshWeather() {
+        nextForecast = android.os.SystemClock.elapsedRealtime() + 30 * 60 * 1000;
+        String city = Online.preferences(this).getString("weather_city", "");
+        int request = ++forecastRequest;
+        weatherCity.setText(city.isEmpty() ? "Clima de hoje" : city);
+        weather.setText(city.isEmpty() ? "Escolha sua cidade" : "Consultando previsão…");
+        if (city.isEmpty()) return;
+        dashboardNetwork.execute(() -> {
+            String forecast;
+            try {
+                forecast = new Online(this).dashboardForecast(city);
+            } catch (Exception failure) {
+                forecast = "Previsão indisponível";
+            }
+            String result = forecast;
+            runOnUiThread(() -> {
+                if (request == forecastRequest && !isDestroyed()) weather.setText(result);
+            });
+        });
+    }
+
+    @Override protected void onDestroy() {
+        dashboardNetwork.shutdownNow();
+        super.onDestroy();
     }
 
     private void showResult() {
         resultPanel.removeAllViews();
+        resultPanel.setVisibility(renderedQuestion.isEmpty() ? View.GONE : View.VISIBLE);
         if (renderedQuestion.isEmpty()) return;
-        TextView result = new TextView(this);
-        result.setText(rendered == null ? renderedQuestion : renderedQuestion + "\n\n" + rendered.text);
-        result.setTextSize(17);
+        resultPanel.addView(label(renderedQuestion, 14, ACCENT));
+        TextView result = label(rendered == null ? "Aguarde a resposta…" : rendered.text, 18, TEXT);
         result.setTextIsSelectable(true);
         resultPanel.addView(result);
         if (rendered == null) return;
@@ -153,10 +419,7 @@ public final class MainActivity extends Activity {
     }
 
     private void addButton(LinearLayout panel, String label, View.OnClickListener action) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setOnClickListener(action);
-        panel.addView(button);
+        panel.addView(button(label, false, action), spaced(-1));
     }
 
     private void activate() {

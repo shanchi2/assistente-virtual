@@ -7,6 +7,9 @@ import android.os.*;
 import android.speech.tts.*;
 import java.io.*;
 import java.text.Normalizer;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Comparator;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -41,6 +44,8 @@ public final class VoiceService extends Service {
     private PowerManager.WakeLock wakeLock;
     private TextToSpeech voice;
     private ToneGenerator tone;
+    private MediaPlayer player;
+    private File speechFile;
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -50,10 +55,13 @@ public final class VoiceService extends Service {
             return START_NOT_STICKY;
         }
         if (running) {
-            if ("ask".equals(intent == null ? null : intent.getAction())) {
+            String action = intent == null ? null : intent.getAction();
+            if ("ask".equals(action) || "listen_once".equals(action)) {
                 String question = intent.getStringExtra("question");
                 if (!active || paused || commandUntil != 0) {
                     android.widget.Toast.makeText(this, "Aguarde a Clô voltar à escuta.", android.widget.Toast.LENGTH_SHORT).show();
+                } else if ("listen_once".equals(action)) {
+                    beginQuestion();
                 } else if (question != null && !question.trim().isEmpty()) {
                     paused = true;
                     answerQuestion(question.trim());
@@ -84,7 +92,10 @@ public final class VoiceService extends Service {
         voice = new TextToSpeech(this, result -> main.post(() -> {
             if (!running || result != TextToSpeech.SUCCESS) return;
             if (voice.getVoices() == null) return;
-            for (Voice candidate : voice.getVoices()) {
+            java.util.ArrayList<Voice> installed = new java.util.ArrayList<>(voice.getVoices());
+            installed.sort(Comparator.comparingInt(Voice::getQuality).reversed()
+                .thenComparingInt(Voice::getLatency).thenComparing(Voice::getName));
+            for (Voice candidate : installed) {
                 if (PORTUGUESE.equals(candidate.getLocale()) && !candidate.isNetworkConnectionRequired()
                         && !candidate.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
                         && voice.setVoice(candidate) == TextToSpeech.SUCCESS) {
@@ -124,13 +135,38 @@ public final class VoiceService extends Service {
             status = WAITING;
             active = true;
             short[] samples = new short[1600];
+            ByteBuffer capture = ByteBuffer.allocate(44 + 15 * 16000 * 2).order(ByteOrder.LITTLE_ENDIAN);
+            capture.position(44);
+            boolean recordQuestion = false;
+            boolean capturing = false;
+            boolean audible = false;
             while (running) {
                 boolean discard = paused;
                 int count = microphone.read(samples, 0, samples.length);
                 if (count < 0) throw new IOException("Falha na leitura do microfone");
                 if (discard || paused || count == 0 || !running) continue;
                 long deadline = commandUntil;
+                if (deadline != 0 && !capturing) {
+                    capturing = true;
+                    capture.position(44);
+                    recordQuestion = online.enabled("cloud_transcription");
+                    audible = false;
+                }
+                if (deadline != 0 && recordQuestion) {
+                    for (int index = 0; index < count && capture.remaining() >= 2; index++) {
+                        capture.putShort(samples[index]);
+                        if (Math.abs((int) samples[index]) > 600) audible = true;
+                    }
+                }
                 if (deadline != 0 && SystemClock.elapsedRealtime() > deadline) {
+                    if (recordQuestion && audible && capture.position() > 44) {
+                        finishCapture("", wav(capture));
+                        capturing = false;
+                        command.reset();
+                        local.reset();
+                        continue;
+                    }
+                    capturing = false;
                     commandUntil = 0;
                     command.reset();
                     local.reset();
@@ -145,7 +181,12 @@ public final class VoiceService extends Service {
                     String heard = end ? new JSONObject(recognizer.getResult()).optString("text") : "";
                     if (heard.isEmpty() && localAnswer(localHeard) != null) heard = localHeard;
                     if (!heard.isEmpty()) {
-                        handle(heard);
+                        if (recognizer == command) {
+                            finishCapture(heard, recordQuestion ? wav(capture) : null);
+                            capturing = false;
+                        } else {
+                            handleWake(heard);
+                        }
                         if (paused) {
                             recognizer.reset();
                             if (recognizer == command) local.reset();
@@ -165,25 +206,59 @@ public final class VoiceService extends Service {
         }
     }
 
-    private void handle(String heard) {
+    private void handleWake(String heard) {
         String normalized = Normalizer.normalize(heard, Normalizer.Form.NFD)
             .replaceAll("\\p{M}", "").toLowerCase(PORTUGUESE).trim();
         if (commandUntil == 0 && normalized.matches("(?:\\[unk\\] )*(oi|ola) flor")) {
             paused = true;
-            main.post(() -> {
-                if (!running) return;
-                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 160);
-                status = "Pode falar.";
-                main.postDelayed(() -> {
-                    commandUntil = SystemClock.elapsedRealtime() + 15000;
-                    paused = false;
-                }, 260);
-            });
-        } else if (commandUntil != 0) {
-            commandUntil = 0;
-            paused = true;
-            main.post(() -> answerQuestion(heard));
+            main.post(this::beginQuestion);
         }
+    }
+
+    private void beginQuestion() {
+        if (!running) return;
+        paused = true;
+        tone.startTone(ToneGenerator.TONE_PROP_BEEP, 160);
+        status = "Pode falar.";
+        main.postDelayed(() -> {
+            commandUntil = SystemClock.elapsedRealtime() + 15000;
+            paused = false;
+        }, 260);
+    }
+
+    private void finishCapture(String localText, byte[] recording) {
+        commandUntil = 0;
+        paused = true;
+        main.post(() -> {
+            if (!running) return;
+            if (recording == null) {
+                answerQuestion(localText);
+                return;
+            }
+            status = "Entendendo sua pergunta…";
+            network.execute(() -> {
+                String transcript = localText;
+                try {
+                    String improved = online.transcribe(recording);
+                    if (!improved.isEmpty()) transcript = improved;
+                } catch (Exception failure) {
+                    android.util.Log.w("Aurora", "Transcrição remota indisponível");
+                }
+                String resolved = transcript;
+                main.post(() -> answerQuestion(resolved));
+            });
+        });
+    }
+
+    private static byte[] wav(ByteBuffer buffer) {
+        int end = buffer.position();
+        int data = end - 44;
+        buffer.position(0);
+        buffer.putInt(0x46464952).putInt(data + 36).putInt(0x45564157);
+        buffer.putInt(0x20746d66).putInt(16).putShort((short) 1).putShort((short) 1);
+        buffer.putInt(16000).putInt(32000).putShort((short) 2).putShort((short) 16);
+        buffer.putInt(0x61746164).putInt(data);
+        return java.util.Arrays.copyOf(buffer.array(), end);
     }
 
     private void answerQuestion(String question) {
@@ -208,6 +283,8 @@ public final class VoiceService extends Service {
                 result = online.ask(transcript);
             } catch (SecurityException denied) {
                 result = new Online.Answer("O servidor recusou o token. Confira a configuração da IA.");
+            } catch (Online.ServerException failure) {
+                result = new Online.Answer(failure.getMessage());
             } catch (Exception failure) {
                 android.util.Log.w("Aurora", "Consulta falhou: " + failure.getClass().getSimpleName());
                 result = new Online.Answer("Não consegui concluir a consulta. Confira a conexão e tente novamente.");
@@ -220,7 +297,25 @@ public final class VoiceService extends Service {
     private void showAndSpeak(Online.Answer answer) {
         if (!running) return;
         lastAnswer = answer;
-        speak(answer.text);
+        if (!online.enabled("cloud_voice") || answer.text.length() > 1600) {
+            speak(answer.text);
+            return;
+        }
+        status = "Preparando a voz…";
+        network.execute(() -> {
+            byte[] audio = null;
+            try {
+                audio = online.synthesize(answer.text);
+            } catch (Exception failure) {
+                android.util.Log.w("Aurora", "Voz neural indisponível");
+            }
+            byte[] result = audio;
+            main.post(() -> {
+                if (!running) return;
+                if (result == null || result.length == 0) speak(answer.text);
+                else playSpeech(result, answer.text);
+            });
+        });
     }
 
     private String localAnswer(String question) {
@@ -242,10 +337,68 @@ public final class VoiceService extends Service {
         return null;
     }
 
+    private void playSpeech(byte[] audio, String answer) {
+        try {
+            speechFile = File.createTempFile("clo-voice-", ".mp3", getCacheDir());
+            try (FileOutputStream output = new FileOutputStream(speechFile)) { output.write(audio); }
+            player = new MediaPlayer();
+            player.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+            try (FileInputStream input = new FileInputStream(speechFile)) {
+                player.setDataSource(input.getFD());
+            }
+            player.setOnPreparedListener(media -> {
+                if (running && media == player) {
+                    status = "Respondendo…";
+                    media.start();
+                }
+            });
+            player.setOnErrorListener((media, what, extra) -> {
+                if (media == player) {
+                    clearPlayer();
+                    speak(answer);
+                }
+                return true;
+            });
+            player.setOnCompletionListener(media -> {
+                if (media != player) return;
+                clearPlayer();
+                main.postDelayed(this::resumeListening, 300);
+            });
+            MediaPlayer prepared = player;
+            main.postDelayed(() -> {
+                if (player == prepared) {
+                    clearPlayer();
+                    resumeListening();
+                }
+            }, 90000);
+            player.prepareAsync();
+        } catch (IOException | RuntimeException failure) {
+            clearPlayer();
+            speak(answer);
+        }
+    }
+
+    private void clearPlayer() {
+        if (player != null) {
+            player.release();
+            player = null;
+        }
+        if (speechFile != null) {
+            speechFile.delete();
+            speechFile = null;
+        }
+    }
+
     private String utterance;
     private void speak(String answer) {
         if (!running) return;
-        status = answer;
+        status = "Respondendo…";
+        int style = Online.preferences(this).getInt("voice_style", 0);
+        if (voiceReady) {
+            voice.setPitch(style == 2 ? 0.82f : style == 1 ? 1.0f : 0.92f);
+            voice.setSpeechRate(style == 1 ? 1.0f : 0.93f);
+        }
         utterance = Long.toString(SystemClock.elapsedRealtime());
         String id = utterance;
         if (!voiceReady || voice.speak(answer, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
@@ -262,6 +415,11 @@ public final class VoiceService extends Service {
     private void finishSpeaking(String id) {
         if (!running || !id.equals(utterance)) return;
         utterance = null;
+        resumeListening();
+    }
+
+    private void resumeListening() {
+        if (!running) return;
         answering = false;
         status = WAITING;
         paused = false;
@@ -301,6 +459,7 @@ public final class VoiceService extends Service {
         running = false;
         active = false;
         network.shutdownNow();
+        clearPlayer();
         main.removeCallbacksAndMessages(null);
         if (voice != null) voice.shutdown();
         if (tone != null) tone.release();

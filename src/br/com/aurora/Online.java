@@ -86,6 +86,27 @@ final class Online {
         return new Answer(answer, sources == null ? new JSONArray() : sources);
     }
 
+    boolean enabled(String option) {
+        return settings.getBoolean(option, false)
+            && !settings.getString("url", "").isEmpty() && !settings.getString("token", "").isEmpty();
+    }
+
+    String transcribe(byte[] wav) throws Exception {
+        String encoded = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP);
+        return speechRequest(new JSONObject().put("operation", "transcribe").put("audio", encoded)
+            .put("city", settings.getString("weather_city", ""))).getString("transcript").trim();
+    }
+
+    byte[] synthesize(String answer) throws Exception {
+        String encoded = speechRequest(new JSONObject().put("operation", "speech").put("text", answer))
+            .getString("audio");
+        return android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
+    }
+
+    private JSONObject speechRequest(JSONObject body) throws Exception {
+        return request(settings.getString("url", ""), settings.getString("token", ""), body);
+    }
+
     private static JSONObject message(String role, String text) throws Exception {
         return new JSONObject().put("role", role).put("content", text);
     }
@@ -100,7 +121,7 @@ final class Online {
         }
     }
 
-    private Answer forecast(String query) throws Exception {
+    private ArrayList<JSONObject> places(String query) throws Exception {
         String city = query.trim();
         String state = "";
         String normalized = normalize(city);
@@ -130,6 +151,29 @@ final class Online {
             }
         }
 
+        return places;
+    }
+
+    private JSONObject daily(JSONObject place, String fields) throws Exception {
+        String weatherUrl = "https://api.open-meteo.com/v1/forecast?daily=" + fields
+            + "&timezone=auto&forecast_days=1&latitude=" + place.getDouble("latitude")
+            + "&longitude=" + place.getDouble("longitude");
+        return request(weatherUrl, null, null).getJSONObject("daily");
+    }
+
+    String dashboardForecast(String city) throws Exception {
+        ArrayList<JSONObject> matches = places(city);
+        if (matches.isEmpty()) return "Cidade não encontrada";
+        if (matches.size() > 1) return "Inclua o estado da cidade";
+        JSONObject data = daily(matches.get(0), "temperature_2m_min,temperature_2m_max,precipitation_probability_max");
+        long low = Math.round(data.getJSONArray("temperature_2m_min").getDouble(0));
+        long high = Math.round(data.getJSONArray("temperature_2m_max").getDouble(0));
+        JSONArray rain = data.getJSONArray("precipitation_probability_max");
+        return low + "° / " + high + "°" + (rain.isNull(0) ? "" : "  ·  Chuva " + rain.getInt(0) + "%");
+    }
+
+    private Answer forecast(String query) throws Exception {
+        ArrayList<JSONObject> places = places(query);
         if (places.isEmpty()) {
             if (settings.getString("url", "").isEmpty()) {
                 return new Answer("Não encontrei essa cidade. Tente repetir o nome e o estado ou digitar a pergunta no app.");
@@ -137,14 +181,11 @@ final class Online {
             return null;
         }
         if (places.size() > 1) {
-            return new Answer("Encontrei mais de um lugar chamado " + city
+            return new Answer("Encontrei mais de um lugar chamado " + query
                 + ". Repita a pergunta incluindo o estado.");
         }
         JSONObject place = places.get(0);
-        String weatherUrl = "https://api.open-meteo.com/v1/forecast?daily=precipitation_probability_max"
-            + "&timezone=auto&forecast_days=1&latitude=" + place.getDouble("latitude")
-            + "&longitude=" + place.getDouble("longitude");
-        JSONObject daily = request(weatherUrl, null, null).getJSONObject("daily");
+        JSONObject daily = daily(place, "precipitation_probability_max");
         JSONArray probabilities = daily.getJSONArray("precipitation_probability_max");
         if (probabilities.isNull(0)) return new Answer("A previsão de chuva está indisponível para essa cidade.");
         int chance = probabilities.getInt(0);
@@ -160,6 +201,10 @@ final class Online {
     }
 
     private static String cityKey(String value) { return normalize(value).replaceAll("\\s+", ""); }
+
+    static final class ServerException extends IOException {
+        ServerException(String message) { super(message); }
+    }
 
     private static JSONObject request(String address, String token, JSONObject body) throws Exception {
         if (!isHttps(address)) throw new IOException("Use um endereço HTTPS");
@@ -180,13 +225,15 @@ final class Online {
             }
             int status = connection.getResponseCode();
             if (status == 401 || status == 403) throw new SecurityException("Token recusado");
+            if (status == 503) throw new ServerException("A função está sem os secrets da Clô. Confira a configuração no Supabase.");
+            if (status == 502) throw new ServerException("O servidor não conseguiu consultar a IA. Confira os logs da função.");
             if (status != 200) throw new IOException("Falha HTTP " + status);
             try (InputStream input = connection.getInputStream()) {
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
                 byte[] buffer = new byte[4096];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
-                    if (output.size() + count > 262144) throw new IOException("Resposta grande demais");
+                    if (output.size() + count > (body != null && "speech".equals(body.optString("operation")) ? 2_000_000 : 262144)) throw new IOException("Resposta grande demais");
                     output.write(buffer, 0, count);
                 }
                 return new JSONObject(output.toString("UTF-8"));

@@ -1,4 +1,4 @@
-# Clô 0.3
+# Clô 0.4
 
 Clô é a atendente virtual da CoisaPet. O aplicativo roda em Android 8 ou superior. A frase de ativação e a transcrição rodam no aparelho. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
 
@@ -12,6 +12,14 @@ Baixe [Clo.apk](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/do
 4. Use **Desativar escuta** no app ou na notificação para parar.
 
 O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas gerais e pesquisar preços, configure a IA conforme a seção abaixo. A tela mostra a pergunta entendida, a resposta e os links das fontes que a consulta retornou. Se aparecer “Voz indisponível”, instale a voz em português do Brasil nas configurações de conversão de texto em fala.
+
+## Painel de mesa e voz
+
+- O painel mostra relógio, data, clima e a última resposta. Em paisagem, o painel usa duas colunas. Use **Cidade** para informar seu município e estado, por exemplo `Cafelândia, SP`. A previsão é atualizada a cada 30 minutos com o painel aberto.
+- **Ajustes → Tela de mesa** controla se a tela fica ligada enquanto o app estiver aberto. **Falar agora** abre o microfone para uma pergunta quando a escuta estiver ativa.
+- **Ajustes → Voz e reconhecimento** permite ajustar o tom da voz do Android. Também permite habilitar a transcrição pela IA e a voz neural separadamente.
+- Se você já publicou a função `clo` no Supabase, atualize o [index.ts](supabase/functions/aurora/index.ts) da mesma função e faça deploy novamente. O endpoint e o token cadastrados no tablet continuam válidos. A função aceita `CLO_TOKEN` e `CLO_OPENAI_API_KEY`, com os nomes anteriores como alternativa.
+- As opções de voz pela IA são opcionais. O reconhecimento envia o trecho depois do bip. A voz neural gera áudio com o texto da resposta. As duas operações podem gerar cobrança na OpenAI. Se falharem, o app retorna ao reconhecimento ou à voz local. O servidor Python atende perguntas em texto e não oferece essas duas operações.
 
 ## Configurar a IA e a busca
 
