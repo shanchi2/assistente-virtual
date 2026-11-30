@@ -29,7 +29,9 @@ public final class VoiceService extends Service {
     // The Portuguese model lacks “Clô”. Use a close pronunciation and keep bare greetings as distractors.
     private static final String WAKE_PHRASES = "[\"oi flor\",\"olá flor\",\"oi\",\"olá\",\"[unk]\"]";
     private static final String COMMAND_PHRASES = "[\"que horas são\",\"qual é a hora\","
-        + "\"que dia é hoje\",\"qual é a data de hoje\",\"data de hoje\",\"quem é você\",\"qual é seu nome\",\"[unk]\"]";
+        + "\"que dia é hoje\",\"qual é a data de hoje\",\"data de hoje\",\"quem é você\",\"qual é seu nome\","
+        + "\"pause a música\",\"pause a rádio\",\"retome a música\",\"próxima faixa\",\"faixa anterior\","
+        + "\"aumente o volume\",\"abaixe o volume\",\"abre a rádio\",\"abra a rádio\",\"[unk]\"]";
     // Restrict sound-alike correction to a standalone sports scheduling question.
     private static final Pattern NFL_SCHEDULE = Pattern.compile(
         "^(?:(?:hoje|amanhã)\\s+)?(?:(?:tem|terá|vai ter|haverá|há)\\s+)?"
@@ -51,6 +53,11 @@ public final class VoiceService extends Service {
     private Online online;
     private boolean answering;
     static volatile boolean active;
+    static volatile boolean panelVisible;
+    static volatile boolean listeningToQuestion;
+    static volatile float microphoneLevel;
+    static volatile MediaAccess.Launch pendingLaunch;
+    private AudioFocusRequest audioFocus;
     static volatile String status = "Escuta desativada.";
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean running;
@@ -104,7 +111,11 @@ public final class VoiceService extends Service {
         status = "Carregando reconhecimento de voz…";
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Aurora:Voice");
         wakeLock.acquire();
-        tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 55);
+        tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 95);
+        audioFocus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setOnAudioFocusChangeListener(change -> {}, main).build();
         voice = new TextToSpeech(this, result -> main.post(() -> {
             if (!running || result != TextToSpeech.SUCCESS) return;
             if (voice.getVoices() == null) return;
@@ -162,6 +173,14 @@ public final class VoiceService extends Service {
                 if (count < 0) throw new IOException("Falha na leitura do microfone");
                 if (discard || paused || count == 0 || !running) continue;
                 long deadline = commandUntil;
+                if (deadline != 0) {
+                    double energy = 0;
+                    for (int index = 0; index < count; index++) {
+                        double sample = samples[index] / 32768.0;
+                        energy += sample * sample;
+                    }
+                    microphoneLevel = (float) Math.min(1, Math.sqrt(energy / count) * 7);
+                }
                 if (deadline != 0 && !capturing) {
                     capturing = true;
                     capture.position(44);
@@ -186,16 +205,19 @@ public final class VoiceService extends Service {
                     commandUntil = 0;
                     command.reset();
                     local.reset();
+                    listeningToQuestion = false;
+                    microphoneLevel = 0;
                     status = WAITING;
+                    main.post(this::releaseFocus);
                 }
                 Recognizer recognizer = commandUntil == 0 ? wake : command;
                 boolean localEnd = recognizer == command && local.acceptWaveForm(samples, count);
                 boolean end = recognizer.acceptWaveForm(samples, count);
                 String localHeard = localEnd ? new JSONObject(local.getResult()).optString("text") : "";
-                if (end || (!localHeard.isEmpty() && localAnswer(localHeard) != null
+                if (end || (!localHeard.isEmpty() && isLocalCommand(localHeard)
                         && new JSONObject(command.getPartialResult()).optString("partial").isEmpty())) {
                     String heard = end ? new JSONObject(recognizer.getResult()).optString("text") : "";
-                    if (heard.isEmpty() && localAnswer(localHeard) != null) heard = localHeard;
+                    if (heard.isEmpty() && isLocalCommand(localHeard)) heard = localHeard;
                     if (!heard.isEmpty()) {
                         if (recognizer == command) {
                             finishCapture(heard, recordQuestion ? wav(capture) : null);
@@ -234,22 +256,30 @@ public final class VoiceService extends Service {
     private void beginQuestion() {
         if (!running) return;
         paused = true;
-        tone.startTone(ToneGenerator.TONE_PROP_BEEP, 160);
-        status = "Pode falar.";
+        getSystemService(AudioManager.class).requestAudioFocus(audioFocus);
+        listeningToQuestion = true;
+        microphoneLevel = 0;
+        tone.startTone(ToneGenerator.TONE_PROP_ACK, 230);
+        status = "Preparando o microfone…";
         main.postDelayed(() -> {
             commandUntil = SystemClock.elapsedRealtime() + 15000;
+            status = "Pode falar.";
             paused = false;
-        }, 260);
+        }, 300);
     }
 
     private void finishCapture(String localText, byte[] recording) {
         String corrected = correctSpokenQuestion(localText);
         boolean nflSchedule = NFL_SCHEDULE.matcher(corrected).matches();
+        String command = MediaAccess.normalize(corrected);
+        boolean mediaCommand = MediaAccess.command(command) != null || MediaAccess.launchFor(corrected, command) != null;
+        listeningToQuestion = false;
+        microphoneLevel = 0;
         commandUntil = 0;
         paused = true;
         main.post(() -> {
             if (!running) return;
-            if (recording == null || nflSchedule) {
+            if (recording == null || nflSchedule || mediaCommand) {
                 answerQuestion(corrected);
                 return;
             }
@@ -285,6 +315,7 @@ public final class VoiceService extends Service {
         String transcript = question.replace("[unk]", "").trim();
         lastQuestion = transcript;
         lastAnswer = null;
+        if (handleMedia(transcript)) return;
         String local = localAnswer(question);
         if (local != null) {
             showAndSpeak(new Online.Answer(local));
@@ -310,6 +341,37 @@ public final class VoiceService extends Service {
             Online.Answer answer = result;
             main.post(() -> showAndSpeak(answer));
         });
+    }
+
+    private boolean isLocalCommand(String text) {
+        String command = MediaAccess.normalize(text.replace("[unk]", ""));
+        return localAnswer(text) != null || MediaAccess.command(command) != null
+            || MediaAccess.launchFor(text, command) != null;
+    }
+
+    private boolean handleMedia(String transcript) {
+        String normalized = MediaAccess.normalize(transcript);
+        MediaAccess.Command command = MediaAccess.command(normalized);
+        if (command != null) {
+            String error = MediaAccess.control(this, command);
+            if (error.isEmpty()) {
+                lastAnswer = new Online.Answer("Controle de mídia enviado.");
+                resumeListening();
+            } else {
+                showAndSpeak(new Online.Answer(error));
+            }
+            return true;
+        }
+        MediaAccess.Launch launch = MediaAccess.launchFor(transcript, normalized);
+        if (launch == null) return false;
+        if (!panelVisible) {
+            showAndSpeak(new Online.Answer("Abra o painel da Clô para iniciar " + MediaAccess.name(launch.application) + "."));
+            return true;
+        }
+        lastAnswer = new Online.Answer("Abrindo " + MediaAccess.name(launch.application) + ".");
+        pendingLaunch = launch;
+        resumeListening();
+        return true;
     }
 
     private void showAndSpeak(Online.Answer answer) {
@@ -439,8 +501,13 @@ public final class VoiceService extends Service {
     private void resumeListening() {
         if (!running) return;
         answering = false;
+        releaseFocus();
         status = WAITING;
         paused = false;
+    }
+
+    private void releaseFocus() {
+        if (audioFocus != null) getSystemService(AudioManager.class).abandonAudioFocusRequest(audioFocus);
     }
 
     private File prepareModel() throws IOException {
@@ -476,6 +543,10 @@ public final class VoiceService extends Service {
     @Override public void onDestroy() {
         running = false;
         active = false;
+        listeningToQuestion = false;
+        microphoneLevel = 0;
+        pendingLaunch = null;
+        releaseFocus();
         network.shutdownNow();
         clearPlayer();
         main.removeCallbacksAndMessages(null);

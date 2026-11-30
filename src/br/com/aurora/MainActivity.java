@@ -36,8 +36,8 @@ import android.widget.TextView;
 public final class MainActivity extends Activity {
     private static final int BACKGROUND = Color.rgb(15, 17, 28);
     private static final int SURFACE = Color.rgb(28, 31, 48);
-    private static final int TEXT = Color.rgb(246, 242, 255);
-    private static final int MUTED = Color.rgb(191, 194, 218);
+    static final int TEXT = Color.rgb(246, 242, 255);
+    static final int MUTED = Color.rgb(191, 194, 218);
     private static final int ACCENT = Color.rgb(221, 207, 255);
     private static final Locale PT = new Locale("pt", "BR");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", PT);
@@ -45,6 +45,8 @@ public final class MainActivity extends Activity {
     private final ExecutorService dashboardNetwork = Executors.newSingleThreadExecutor();
     private TextView status, clock, date, weather, weatherCity;
     private Button listenButton;
+    private MediaPanel mediaPanel;
+    private Waveform waveform;
     private boolean isListening;
     private boolean landscape;
     private int forecastRequest;
@@ -54,6 +56,17 @@ public final class MainActivity extends Activity {
     private String renderedQuestion = "";
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
+            MediaAccess.Launch launch = VoiceService.pendingLaunch;
+            if (launch != null && VoiceService.panelVisible) {
+                VoiceService.pendingLaunch = null;
+                mediaPanel.open(launch);
+            }
+            mediaPanel.refresh();
+            boolean capturing = VoiceService.listeningToQuestion;
+            if (capturing != (waveform.getVisibility() == View.VISIBLE)) {
+                waveform.setVisibility(capturing ? View.VISIBLE : View.GONE);
+                if (capturing) waveform.invalidate();
+            }
             String state = VoiceService.status;
             status.setText(state.length() > 100 ? "Respondendo…" : state);
             if (android.os.SystemClock.elapsedRealtime() >= nextForecast) refreshWeather();
@@ -94,7 +107,8 @@ public final class MainActivity extends Activity {
         LinearLayout top = row();
         top.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout brand = column();
-        TextView name = label("Clô", 32, TEXT);
+        TextView name = label("Clô", 38, TEXT);
+        name.setLetterSpacing(-0.035f);
         name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brand.addView(name);
         brand.addView(label("Atendente virtual da CoisaPet", 14, MUTED));
@@ -118,12 +132,14 @@ public final class MainActivity extends Activity {
 
         LinearLayout timeCard = card(glance);
         GradientDrawable timeBackground = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{Color.rgb(56, 42, 99), Color.rgb(30, 36, 64)});
+            new int[]{Color.rgb(63, 39, 105), Color.rgb(40, 37, 82), Color.rgb(24, 32, 55)});
         timeBackground.setCornerRadius(dp(24));
+        timeBackground.setStroke(dp(1), 0x669681DF);
         timeCard.setBackground(timeBackground);
         clock = label("", landscape ? 76 : 68, TEXT);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setSingleLine(true);
+        clock.setLetterSpacing(-0.045f);
         date = label("", 17, ACCENT);
         timeCard.addView(clock);
         timeCard.addView(date);
@@ -139,10 +155,14 @@ public final class MainActivity extends Activity {
         weatherRow.addView(weatherText, new LinearLayout.LayoutParams(0, -2, 1));
         weatherRow.addView(button("Cidade", false, view -> chooseCity()));
         weatherCard.addView(weatherRow);
+        mediaPanel = new MediaPanel(this, card(glance));
 
         LinearLayout controls = card(talk);
         status = label("", 15, ACCENT);
         controls.addView(status);
+        waveform = new Waveform(this);
+        waveform.setVisibility(View.GONE);
+        controls.addView(waveform, new LinearLayout.LayoutParams(-1, dp(60)));
         listenButton = button("Ativar escuta", true, view -> {
             if (VoiceService.active) stopService(new Intent(this, VoiceService.class));
             else activate();
@@ -199,21 +219,21 @@ public final class MainActivity extends Activity {
         refreshWeather();
     }
 
-    private int dp(int value) {
+    int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density + .5f);
     }
 
-    private LinearLayout column() {
+    LinearLayout column() {
         LinearLayout view = new LinearLayout(this);
         view.setOrientation(LinearLayout.VERTICAL);
         return view;
     }
 
-    private LinearLayout row() {
+    LinearLayout row() {
         return new LinearLayout(this);
     }
 
-    private TextView label(String content, int size, int color) {
+    TextView label(String content, int size, int color) {
         TextView view = new TextView(this);
         view.setText(content);
         view.setTextSize(size);
@@ -221,14 +241,14 @@ public final class MainActivity extends Activity {
         return view;
     }
 
-    private GradientDrawable surface(int color, int radius) {
+    GradientDrawable surface(int color, int radius) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
         shape.setCornerRadius(dp(radius));
         return shape;
     }
 
-    private LinearLayout.LayoutParams spaced(int width) {
+    LinearLayout.LayoutParams spaced(int width) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, -2);
         params.topMargin = dp(12);
         return params;
@@ -237,12 +257,14 @@ public final class MainActivity extends Activity {
     private LinearLayout card(LinearLayout parent) {
         LinearLayout view = column();
         view.setPadding(dp(20), dp(16), dp(20), dp(16));
-        view.setBackground(surface(SURFACE, 24));
+        GradientDrawable background = surface(SURFACE, 24);
+        background.setStroke(dp(1), 0x2A9897BF);
+        view.setBackground(background);
         parent.addView(view, spaced(-1));
         return view;
     }
 
-    private Button button(String title, boolean primary, View.OnClickListener action) {
+    Button button(String title, boolean primary, View.OnClickListener action) {
         Button view = new Button(this);
         view.setText(title);
         view.setAllCaps(false);
@@ -426,11 +448,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        VoiceService.panelVisible = true;
+        mediaPanel.invalidateState();
         refresh.run();
     }
 
     @Override protected void onStop() {
         status.removeCallbacks(refresh);
+        VoiceService.panelVisible = false;
         super.onStop();
     }
 }
