@@ -21,4 +21,4 @@ Use Bash, JDK 17 ou 21, curl, zip, unzip e o Android SDK com a plataforma 35 e B
 
 ## Baixar o APK
 
-O APK de teste e o ZIP do código estão na [versão 0.1 no GitHub](https://github.com/shanchi2/assistente-virtual/releases/tag/v0.1.0). Para instalar, abra `Aurora.apk` em **Arquivos → Downloads** no Android. Se o sistema pedir, autorize temporariamente a instalação pela fonte que abriu o arquivo.
+Baixe [Aurora.apk](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Aurora.apk) ou [Aurora-codigo.zip](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Aurora-codigo.zip). Para instalar, abra `Aurora.apk` em **Arquivos → Downloads** no Android. Se o sistema pedir, autorize temporariamente a instalação pela fonte que abriu o arquivo.
