@@ -3,3 +3,5 @@
 /Aurora.apk
 /*.idsig
 /*.keystore
+__pycache__/
+.env

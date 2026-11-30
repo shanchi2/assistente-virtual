@@ -1,24 +1,29 @@
-# Aurora 0.1
+# Aurora 0.2
 
-Protótipo de assistente de mesa para Android 8.0 ou superior. O reconhecimento de voz usa um modelo em português incluído no aplicativo. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
+Assistente de mesa para Android 8 ou superior. A frase de ativação e a transcrição rodam no aparelho. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
 
-## Primeiro teste
+## Instalar e testar
 
-1. Instale o APK no tablet e abra o aplicativo.
-2. Toque em **Ativar escuta** e autorize o microfone e as notificações.
-3. Espere aparecer **Ouvindo “Oi, Aurora”…**. A primeira abertura prepara o modelo.
-4. Diga **“Oi, Aurora”**, espere o bip e pergunte **“Que horas são?”** ou **“Qual é a data de hoje?”**.
-5. Ligue a caixa de som e repita. Depois, apague a tela, espere alguns minutos e repita novamente.
-6. Use **Desativar escuta** no app ou na notificação para parar.
+Baixe [Aurora.apk](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Aurora.apk) e abra o arquivo em **Arquivos → Downloads**. Se o Android pedir, permita a instalação pela fonte que abriu o APK. A versão foi assinada com a mesma chave de teste da 0.1 e pode ser instalada por cima.
 
-Se aparecer “Voz indisponível”, instale os dados de voz em português do Brasil nas configurações de conversão de texto em fala do aparelho. Se o tablet tiver USB-C sem P2, use um adaptador USB-C para P2 com DAC compatível.
+1. Abra o app, toque em **Ativar escuta** e permita o microfone e as notificações.
+2. Diga **“Oi, Aurora”**, espere o bip e faça sua pergunta. Também dá para digitar quando a escuta estiver pronta.
+3. Experimente **“Que horas são?”**, **“Qual é a data de hoje?”** ou **“Chove hoje em Cafelândia, São Paulo?”**. Para cidades com o mesmo nome, inclua o estado. A previsão de hoje usa a chance máxima diária de precipitação do Open-Meteo.
+4. Use **Desativar escuta** no app ou na notificação para parar.
 
-A escuta precisa ser iniciada com o app aberto. Ela usa um serviço Android em primeiro plano. O fabricante e as configurações de bateria do aparelho podem interferir no teste com a tela apagada.
+O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas gerais e pesquisar preços, configure a IA conforme a seção abaixo. A tela mostra a pergunta entendida, a resposta e os links das fontes que a consulta retornou. Se aparecer “Voz indisponível”, instale a voz em português do Brasil nas configurações de conversão de texto em fala.
+
+## Configurar a IA e a busca
+
+A pasta `server/` contém um servidor Python que chama a API Responses da OpenAI com busca na web. Ele recebe apenas a transcrição e até três pares recentes de pergunta e resposta por sessão do app. A chave da OpenAI fica no servidor.
+
+1. Use uma conta da API da OpenAI com faturamento habilitado. Configure `OPENAI_API_KEY` no ambiente do servidor. O uso da API e da busca pode gerar cobrança.
+2. Gere um token próprio para a Aurora, por exemplo com `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`, e configure-o no servidor em `AURORA_TOKEN`. Não publique a chave ou o token no GitHub.
+3. Hospede o servidor atrás de HTTPS. Use o Dockerfile com contexto `server/` ou execute `python3 server/aurora.py` em Python 3.10 ou superior atrás de um proxy HTTPS. A porta interna padrão é 8080, configurável via `PORT`. A rota `GET /health` verifica o processo. O modelo padrão é `gpt-4.1-mini`, configurável via `OPENAI_MODEL`.
+4. No Android, abra **Configurar IA** e preencha o endereço completo `https://seu-servidor/ask` e o token da Aurora. Teste com **“Qual é o preço médio do quilo do tomate no varejo em São Paulo nesta semana?”**. Se houver fontes na resposta, os links aparecem abaixo dela.
 
 ## Compilar
 
-Use Bash, JDK 17 ou 21, curl, zip, unzip e o Android SDK com a plataforma 35 e Build Tools 35.0.0. Configure `ANDROID_HOME` ou `ANDROID_SDK_ROOT` e execute `./build.sh`. O script baixa as bibliotecas e o modelo e gera `Aurora.apk`, assinado para testes. Guarde a mesma chave para futuras instalações por cima da versão que você próprio compilar.
+Use Bash, JDK 17 ou 21, curl, zip, unzip e o Android SDK com plataforma 35 e Build Tools 35.0.0. Configure `ANDROID_HOME` ou `ANDROID_SDK_ROOT` e execute `./build.sh`. O script baixa as bibliotecas e o modelo e gera `Aurora.apk`, assinado para testes. Guarde a mesma chave para atualizar versões que você compilar.
 
-## Baixar o APK
-
-Baixe [Aurora.apk](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Aurora.apk) ou [Aurora-codigo.zip](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Aurora-codigo.zip). Para instalar, abra `Aurora.apk` em **Arquivos → Downloads** no Android. Se o sistema pedir, autorize temporariamente a instalação pela fonte que abriu o arquivo.
+O [ZIP com o código](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Aurora-codigo.zip) também inclui o servidor.

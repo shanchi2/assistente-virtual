@@ -10,6 +10,8 @@ import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.json.JSONObject;
@@ -23,6 +25,12 @@ public final class VoiceService extends Service {
     private static final String WAKE_PHRASES = "[\"oi aurora\",\"olá aurora\",\"[unk]\"]";
     private static final String COMMAND_PHRASES = "[\"que horas são\",\"qual é a hora\","
         + "\"que dia é hoje\",\"qual é a data de hoje\",\"data de hoje\",\"[unk]\"]";
+    static volatile Online.Answer lastAnswer;
+    static volatile String lastQuestion = "";
+    private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private Online online;
+    private boolean answering;
+    static volatile boolean active;
     static volatile String status = "Escuta desativada.";
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean running;
@@ -40,7 +48,18 @@ public final class VoiceService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (running) return START_NOT_STICKY;
+        if (running) {
+            if ("ask".equals(intent == null ? null : intent.getAction())) {
+                String question = intent.getStringExtra("question");
+                if (!active || paused || commandUntil != 0) {
+                    android.widget.Toast.makeText(this, "Aguarde a Aurora voltar à escuta.", android.widget.Toast.LENGTH_SHORT).show();
+                } else if (question != null && !question.trim().isEmpty()) {
+                    paused = true;
+                    answerQuestion(question.trim());
+                }
+            }
+            return START_NOT_STICKY;
+        }
 
         NotificationManager manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel("voice", "Escuta da Aurora", NotificationManager.IMPORTANCE_LOW));
@@ -56,6 +75,7 @@ public final class VoiceService extends Service {
             .build());
 
         running = true;
+        online = new Online(this);
         status = "Carregando reconhecimento de voz…";
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Aurora:Voice");
         wakeLock.acquire();
@@ -87,7 +107,8 @@ public final class VoiceService extends Service {
         AudioRecord microphone = null;
         try (Model model = new Model(prepareModel().getAbsolutePath());
              Recognizer wake = new Recognizer(model, 16000, WAKE_PHRASES);
-             Recognizer command = new Recognizer(model, 16000, COMMAND_PHRASES)) {
+             Recognizer command = new Recognizer(model, 16000);
+             Recognizer local = new Recognizer(model, 16000, COMMAND_PHRASES)) {
             if (!running) return;
             int minimum = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             if (minimum <= 0) throw new IOException("Formato de áudio indisponível");
@@ -100,6 +121,7 @@ public final class VoiceService extends Service {
             microphone.startRecording();
             if (!running) return;
             status = WAITING;
+            active = true;
             short[] samples = new short[1600];
             while (running) {
                 boolean discard = paused;
@@ -110,14 +132,23 @@ public final class VoiceService extends Service {
                 if (deadline != 0 && SystemClock.elapsedRealtime() > deadline) {
                     commandUntil = 0;
                     command.reset();
+                    local.reset();
                     status = WAITING;
                 }
                 Recognizer recognizer = commandUntil == 0 ? wake : command;
-                if (recognizer.acceptWaveForm(samples, count)) {
-                    String heard = new JSONObject(recognizer.getResult()).optString("text");
+                boolean localEnd = recognizer == command && local.acceptWaveForm(samples, count);
+                boolean end = recognizer.acceptWaveForm(samples, count);
+                String localHeard = localEnd ? new JSONObject(local.getResult()).optString("text") : "";
+                if (end || (!localHeard.isEmpty() && localAnswer(localHeard) != null
+                        && new JSONObject(command.getPartialResult()).optString("partial").isEmpty())) {
+                    String heard = end ? new JSONObject(recognizer.getResult()).optString("text") : "";
+                    if (heard.isEmpty() && localAnswer(localHeard) != null) heard = localHeard;
                     if (!heard.isEmpty()) {
                         handle(heard);
-                        if (paused) recognizer.reset();
+                        if (paused) {
+                            recognizer.reset();
+                            if (recognizer == command) local.reset();
+                        }
                     }
                 }
             }
@@ -143,29 +174,68 @@ public final class VoiceService extends Service {
                 tone.startTone(ToneGenerator.TONE_PROP_BEEP, 160);
                 status = "Pode falar.";
                 main.postDelayed(() -> {
-                    commandUntil = SystemClock.elapsedRealtime() + 10000;
+                    commandUntil = SystemClock.elapsedRealtime() + 15000;
                     paused = false;
                 }, 260);
             });
         } else if (commandUntil != 0) {
             commandUntil = 0;
             paused = true;
-            main.post(() -> speak(answer(normalized)));
+            main.post(() -> answerQuestion(heard));
         }
     }
 
-    private String answer(String command) {
+    private void answerQuestion(String question) {
+        if (!running || answering) return;
+        answering = true;
+        String transcript = question.replace("[unk]", "").trim();
+        lastQuestion = transcript;
+        lastAnswer = null;
+        String local = localAnswer(question);
+        if (local != null) {
+            showAndSpeak(new Online.Answer(local));
+            return;
+        }
+        if (transcript.isEmpty()) {
+            showAndSpeak(new Online.Answer("Não consegui entender. Você pode repetir ou digitar a pergunta."));
+            return;
+        }
+        status = "Consultando a internet…";
+        network.execute(() -> {
+            Online.Answer result;
+            try {
+                result = online.ask(transcript);
+            } catch (SecurityException denied) {
+                result = new Online.Answer("O servidor recusou o token. Confira a configuração da IA.");
+            } catch (Exception failure) {
+                android.util.Log.w("Aurora", "Consulta falhou: " + failure.getClass().getSimpleName());
+                result = new Online.Answer("Não consegui concluir a consulta. Confira a conexão e tente novamente.");
+            }
+            Online.Answer answer = result;
+            main.post(() -> showAndSpeak(answer));
+        });
+    }
+
+    private void showAndSpeak(Online.Answer answer) {
+        if (!running) return;
+        lastAnswer = answer;
+        speak(answer.text);
+    }
+
+    private String localAnswer(String question) {
+        String command = Normalizer.normalize(question, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+            .toLowerCase(PORTUGUESE).replace("[unk]", "").replaceAll("[?.!]+$", "").trim();
         LocalDateTime now = LocalDateTime.now();
-        if (command.contains("hora")) {
+        if (command.matches("que horas (sao|e)|qual e a hora|que horas")) {
             int hour = now.getHour();
             int minute = now.getMinute();
             return (hour == 1 ? "É uma hora" : "São " + hour + " horas")
                 + (minute == 0 ? "." : " e " + minute + (minute == 1 ? " minuto." : " minutos."));
         }
-        if (command.contains("dia") || command.contains("data")) {
+        if (command.matches("que dia e hoje|qual e a data de hoje|data de hoje")) {
             return "Hoje é " + now.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", PORTUGUESE)) + ".";
         }
-        return "Tente perguntar as horas ou a data de hoje.";
+        return null;
     }
 
     private String utterance;
@@ -181,13 +251,14 @@ public final class VoiceService extends Service {
             main.postDelayed(() -> {
                 if (id.equals(utterance)) voice.stop();
                 finishSpeaking(id);
-            }, 15000);
+            }, 45000);
         }
     }
 
     private void finishSpeaking(String id) {
         if (!running || !id.equals(utterance)) return;
         utterance = null;
+        answering = false;
         status = WAITING;
         paused = false;
     }
@@ -224,6 +295,8 @@ public final class VoiceService extends Service {
 
     @Override public void onDestroy() {
         running = false;
+        active = false;
+        network.shutdownNow();
         main.removeCallbacksAndMessages(null);
         if (voice != null) voice.shutdown();
         if (tone != null) tone.release();

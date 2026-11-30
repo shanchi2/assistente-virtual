@@ -2,6 +2,14 @@ package br.com.aurora;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.text.InputType;
+import android.widget.EditText;
+import android.widget.ScrollView;
+import android.widget.Toast;
+import org.json.JSONObject;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -13,9 +21,17 @@ import android.widget.TextView;
 
 public final class MainActivity extends Activity {
     private TextView status;
+    private LinearLayout resultPanel;
+    private Online.Answer rendered;
+    private String renderedQuestion = "";
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             status.setText(VoiceService.status);
+            if (rendered != VoiceService.lastAnswer || !renderedQuestion.equals(VoiceService.lastQuestion)) {
+                rendered = VoiceService.lastAnswer;
+                renderedQuestion = VoiceService.lastQuestion;
+                showResult();
+            }
             status.postDelayed(this, 400);
         }
     };
@@ -33,7 +49,7 @@ public final class MainActivity extends Activity {
         panel.addView(title);
 
         TextView instructions = new TextView(this);
-        instructions.setText("Ative a escuta e diga “Oi, Aurora”. Após o bip, pergunte “Que horas são?” ou “Qual é a data de hoje?”.");
+        instructions.setText("Diga “Oi, Aurora” após ativar a escuta. Depois do bip, faça sua pergunta.");
         instructions.setTextSize(17);
         panel.addView(instructions);
         status = new TextView(this);
@@ -42,7 +58,94 @@ public final class MainActivity extends Activity {
         panel.addView(status);
         addButton(panel, "Ativar escuta", view -> activate());
         addButton(panel, "Desativar escuta", view -> stopService(new Intent(this, VoiceService.class)));
-        setContentView(panel);
+        EditText question = new EditText(this);
+        question.setHint("Digite uma pergunta");
+        question.setSingleLine(true);
+        panel.addView(question);
+        addButton(panel, "Perguntar", view -> {
+            String value = question.getText().toString().trim();
+            if (value.isEmpty()) return;
+            if (!VoiceService.active) {
+                Toast.makeText(this, "Ative a escuta e aguarde a Aurora ficar pronta.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (value.length() > 1000) {
+                question.setError("Use até 1.000 caracteres.");
+                return;
+            }
+            startService(new Intent(this, VoiceService.class).setAction("ask").putExtra("question", value));
+        });
+        addButton(panel, "Configurar IA", view -> configure());
+        resultPanel = new LinearLayout(this);
+        resultPanel.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(resultPanel);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        setContentView(scroll);
+    }
+
+    private void showResult() {
+        resultPanel.removeAllViews();
+        if (renderedQuestion.isEmpty()) return;
+        TextView result = new TextView(this);
+        result.setText(rendered == null ? renderedQuestion : renderedQuestion + "\n\n" + rendered.text);
+        result.setTextSize(17);
+        result.setTextIsSelectable(true);
+        resultPanel.addView(result);
+        if (rendered == null) return;
+        for (int index = 0; index < rendered.sources.length(); index++) {
+            JSONObject source = rendered.sources.optJSONObject(index);
+            if (source == null) continue;
+            String url = source.optString("url");
+            if (!Online.isHttps(url)) continue;
+            addButton(resultPanel, source.optString("title", url), view -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (android.content.ActivityNotFoundException ignored) {
+                    Toast.makeText(this, "Nenhum navegador disponível.", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
+
+    private void configure() {
+        SharedPreferences settings = Online.preferences(this);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        EditText url = new EditText(this);
+        url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        url.setHint("https://servidor/ask");
+        url.setText(settings.getString("url", ""));
+        form.addView(url);
+        EditText token = new EditText(this);
+        token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        token.setHint("Token do servidor Aurora");
+        token.setText(settings.getString("token", ""));
+        form.addView(token);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Configurar IA")
+            .setMessage("Perguntas transcritas e o contexto recente são enviados ao servidor escolhido.")
+            .setView(form).setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String address = url.getText().toString().trim();
+            String secret = token.getText().toString().trim();
+            if (address.isEmpty() && secret.isEmpty()) {
+                settings.edit().remove("url").remove("token").apply();
+                dialog.dismiss();
+                return;
+            }
+            if (!Online.isHttps(address)) {
+                url.setError("Informe um endereço HTTPS válido.");
+                return;
+            }
+            if (secret.isEmpty()) {
+                token.setError("Informe o token do servidor.");
+                return;
+            }
+            settings.edit().putString("url", address).putString("token", secret).apply();
+            dialog.dismiss();
+        });
     }
 
     private void addButton(LinearLayout panel, String label, View.OnClickListener action) {
