@@ -15,6 +15,20 @@ O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas g
 
 ## Configurar a IA e a busca
 
+### Supabase
+
+A [Edge Function Aurora](supabase/functions/aurora/index.ts) é compatível com o APK 0.2 e não precisa de banco de dados. Pode ser publicada em um projeto existente.
+
+1. No projeto Supabase, abra **Edge Functions** e crie uma função chamada `aurora`. Se usar o editor do painel, substitua o conteúdo padrão pelo arquivo [index.ts](supabase/functions/aurora/index.ts).
+2. Em **Secrets**, adicione `OPENAI_API_KEY`, com a chave completa da API, e `AURORA_TOKEN`, com um token aleatório de pelo menos 24 caracteres. Você pode gerar um com `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
+3. Desative **Verify JWT with legacy secret** apenas na função `aurora`. A função valida o próprio token antes de chamar a OpenAI. Se usar a CLI, o [config.toml](supabase/config.toml) já define isso. Execute `supabase functions deploy aurora --project-ref SEU_PROJECT_REF`.
+4. Copie a URL de invocação da função. O formato é `https://SEU_PROJECT_REF.supabase.co/functions/v1/aurora`. Use essa URL como está no campo **Configurar IA** e preencha o campo **Token** com o valor de `AURORA_TOKEN`.
+5. Teste no app com **“Por que o céu é azul?”** e depois com uma pergunta que precise de busca, como **“Qual é o preço do quilo do tomate no varejo em São Paulo nesta semana?”**.
+
+As chamadas à API da OpenAI são cobradas separadamente da hospedagem.
+
+### Servidor Python
+
 A pasta `server/` contém um servidor Python que chama a API Responses da OpenAI com busca na web. Ele recebe apenas a transcrição e até três pares recentes de pergunta e resposta por sessão do app. A chave da OpenAI fica no servidor.
 
 1. Use uma conta da API da OpenAI com faturamento habilitado. Configure `OPENAI_API_KEY` no ambiente do servidor. O uso da API e da busca pode gerar cobrança.

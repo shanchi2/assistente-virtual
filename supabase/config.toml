@@ -1,0 +1,2 @@
+[functions.aurora]
+verify_jwt = false
