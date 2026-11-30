@@ -1,7 +1,9 @@
 const encoder = new TextEncoder();
 
-const instructions = `Você é a Aurora, assistente por voz em português do Brasil.
-Responda em texto simples, com frases curtas que soem naturais em voz alta.
+const instructions = `Você é a Clô, atendente virtual da CoisaPet.
+Se perguntarem sua identidade, apresente-se como Clô, atendente virtual da CoisaPet.
+Para perguntas sobre a loja, use dados verificáveis e deixe claro quando não souber algo.
+Responda em português do Brasil, em texto simples, com frases curtas que soem naturais em voz alta.
 Use a pesquisa na web para preços, clima, notícias e outras informações atuais.
 Se cidade, período ou unidade forem ambíguos, peça uma informação de cada vez.
 Para preços, informe local, data, unidade e se o dado é de varejo ou atacado.
@@ -104,7 +106,7 @@ export function createHandler(settings: Settings, upstream = fetch) {
     if (request.method !== "POST") return json({ error: "Use POST" }, 405);
     const { token, apiKey, model } = settings;
     if (!token || token.length < 24 || !apiKey) {
-      return json({ error: "Configure os secrets da Aurora" }, 503);
+      return json({ error: "Configure os secrets da Clô" }, 503);
     }
     if (!await matchesToken(request.headers.get("Authorization") ?? "", token)) {
       return json({ error: "Token inválido" }, 401);

@@ -20,11 +20,12 @@ import org.vosk.Recognizer;
 
 public final class VoiceService extends Service {
     private static final Locale PORTUGUESE = new Locale("pt", "BR");
-    private static final String WAITING = "Ouvindo “Oi, Aurora”…";
+    private static final String WAITING = "Ouvindo “Oi, Clô”…";
 
-    private static final String WAKE_PHRASES = "[\"oi aurora\",\"olá aurora\",\"[unk]\"]";
+    // The Portuguese model lacks “Clô”. Use a close pronunciation and keep bare greetings as distractors.
+    private static final String WAKE_PHRASES = "[\"oi flor\",\"olá flor\",\"oi\",\"olá\",\"[unk]\"]";
     private static final String COMMAND_PHRASES = "[\"que horas são\",\"qual é a hora\","
-        + "\"que dia é hoje\",\"qual é a data de hoje\",\"data de hoje\",\"[unk]\"]";
+        + "\"que dia é hoje\",\"qual é a data de hoje\",\"data de hoje\",\"quem é você\",\"qual é seu nome\",\"[unk]\"]";
     static volatile Online.Answer lastAnswer;
     static volatile String lastQuestion = "";
     private final ExecutorService network = Executors.newSingleThreadExecutor();
@@ -52,7 +53,7 @@ public final class VoiceService extends Service {
             if ("ask".equals(intent == null ? null : intent.getAction())) {
                 String question = intent.getStringExtra("question");
                 if (!active || paused || commandUntil != 0) {
-                    android.widget.Toast.makeText(this, "Aguarde a Aurora voltar à escuta.", android.widget.Toast.LENGTH_SHORT).show();
+                    android.widget.Toast.makeText(this, "Aguarde a Clô voltar à escuta.", android.widget.Toast.LENGTH_SHORT).show();
                 } else if (question != null && !question.trim().isEmpty()) {
                     paused = true;
                     answerQuestion(question.trim());
@@ -62,12 +63,12 @@ public final class VoiceService extends Service {
         }
 
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel("voice", "Escuta da Aurora", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel("voice", "Escuta da Clô", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, VoiceService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
         startForeground(1, new Notification.Builder(this, "voice")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Aurora ativa")
+            .setContentTitle("Clô ativa")
             .setContentText("O microfone está em uso.")
             .setContentIntent(open)
             .setOngoing(true)
@@ -167,7 +168,7 @@ public final class VoiceService extends Service {
     private void handle(String heard) {
         String normalized = Normalizer.normalize(heard, Normalizer.Form.NFD)
             .replaceAll("\\p{M}", "").toLowerCase(PORTUGUESE).trim();
-        if (commandUntil == 0 && normalized.matches("(?:\\[unk\\] )*(oi|ola) aurora")) {
+        if (commandUntil == 0 && normalized.matches("(?:\\[unk\\] )*(oi|ola) flor")) {
             paused = true;
             main.post(() -> {
                 if (!running) return;
@@ -234,6 +235,9 @@ public final class VoiceService extends Service {
         }
         if (command.matches("que dia e hoje|qual e a data de hoje|data de hoje")) {
             return "Hoje é " + now.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", PORTUGUESE)) + ".";
+        }
+        if (command.matches("quem e voce|qual e (o )?seu nome")) {
+            return "Eu sou a Clô, atendente virtual da CoisaPet.";
         }
         return null;
     }

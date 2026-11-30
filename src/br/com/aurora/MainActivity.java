@@ -44,12 +44,16 @@ public final class MainActivity extends Activity {
         panel.setPadding(padding, padding * 2, padding, padding);
 
         TextView title = new TextView(this);
-        title.setText("Aurora");
+        title.setText("Clô");
         title.setTextSize(36);
         panel.addView(title);
+        TextView role = new TextView(this);
+        role.setText("Atendente virtual da CoisaPet");
+        role.setTextSize(16);
+        panel.addView(role);
 
         TextView instructions = new TextView(this);
-        instructions.setText("Diga “Oi, Aurora” após ativar a escuta. Depois do bip, faça sua pergunta.");
+        instructions.setText("Diga “Oi, Clô” após ativar a escuta. Depois do bip, faça sua pergunta.");
         instructions.setTextSize(17);
         panel.addView(instructions);
         status = new TextView(this);
@@ -66,7 +70,7 @@ public final class MainActivity extends Activity {
             String value = question.getText().toString().trim();
             if (value.isEmpty()) return;
             if (!VoiceService.active) {
-                Toast.makeText(this, "Ative a escuta e aguarde a Aurora ficar pronta.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Ative a escuta e aguarde a Clô ficar pronta.", Toast.LENGTH_SHORT).show();
                 return;
             }
             if (value.length() > 1000) {
@@ -119,7 +123,7 @@ public final class MainActivity extends Activity {
         form.addView(url);
         EditText token = new EditText(this);
         token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        token.setHint("Token do servidor Aurora");
+        token.setHint("Token do servidor");
         token.setText(settings.getString("token", ""));
         form.addView(token);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Configurar IA")

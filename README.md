@@ -1,13 +1,13 @@
-# Aurora 0.2
+# Clô 0.3
 
-Assistente de mesa para Android 8 ou superior. A frase de ativação e a transcrição rodam no aparelho. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
+Clô é a atendente virtual da CoisaPet. O aplicativo roda em Android 8 ou superior. A frase de ativação e a transcrição rodam no aparelho. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
 
 ## Instalar e testar
 
-Baixe [Aurora.apk](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Aurora.apk) e abra o arquivo em **Arquivos → Downloads**. Se o Android pedir, permita a instalação pela fonte que abriu o APK. A versão foi assinada com a mesma chave de teste da 0.1 e pode ser instalada por cima.
+Baixe [Clo.apk](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Clo.apk) e abra o arquivo em **Arquivos → Downloads**. Se o Android pedir, permita a instalação pela fonte que abriu o APK. A versão foi assinada com a mesma chave de teste da 0.1 e pode ser instalada por cima.
 
 1. Abra o app, toque em **Ativar escuta** e permita o microfone e as notificações.
-2. Diga **“Oi, Aurora”**, espere o bip e faça sua pergunta. Também dá para digitar quando a escuta estiver pronta.
+2. Diga **“Oi, Clô”**, espere o bip e faça sua pergunta. Também dá para digitar quando a escuta estiver pronta. Pergunte “Quem é você?” para ouvir a apresentação da Clô.
 3. Experimente **“Que horas são?”**, **“Qual é a data de hoje?”** ou **“Chove hoje em Cafelândia, São Paulo?”**. Para cidades com o mesmo nome, inclua o estado. A previsão de hoje usa a chance máxima diária de precipitação do Open-Meteo.
 4. Use **Desativar escuta** no app ou na notificação para parar.
 
@@ -17,7 +17,7 @@ O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas g
 
 ### Supabase
 
-A [Edge Function Aurora](supabase/functions/aurora/index.ts) é compatível com o APK 0.2 e não precisa de banco de dados. Pode ser publicada em um projeto existente.
+A [Edge Function da Clô](supabase/functions/aurora/index.ts) é compatível com o aplicativo e não precisa de banco de dados. Pode ser publicada em um projeto existente. Se a função já estiver publicada, atualize o código dela para aplicar a identidade da Clô.
 
 1. No projeto Supabase, abra **Edge Functions** e crie uma função chamada `aurora`. Se usar o editor do painel, substitua o conteúdo padrão pelo arquivo [index.ts](supabase/functions/aurora/index.ts).
 2. Em **Secrets**, adicione `OPENAI_API_KEY`, com a chave completa da API, e `AURORA_TOKEN`, com um token aleatório de pelo menos 24 caracteres. Você pode gerar um com `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
@@ -32,9 +32,9 @@ As chamadas à API da OpenAI são cobradas separadamente da hospedagem.
 A pasta `server/` contém um servidor Python que chama a API Responses da OpenAI com busca na web. Ele recebe apenas a transcrição e até três pares recentes de pergunta e resposta por sessão do app. A chave da OpenAI fica no servidor.
 
 1. Use uma conta da API da OpenAI com faturamento habilitado. Configure `OPENAI_API_KEY` no ambiente do servidor. O uso da API e da busca pode gerar cobrança.
-2. Gere um token próprio para a Aurora, por exemplo com `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`, e configure-o no servidor em `AURORA_TOKEN`. Não publique a chave ou o token no GitHub.
+2. Gere um token próprio para a Clô, por exemplo com `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`, e configure-o no servidor em `AURORA_TOKEN`. Não publique a chave ou o token no GitHub.
 3. Hospede o servidor atrás de HTTPS. Use o Dockerfile com contexto `server/` ou execute `python3 server/aurora.py` em Python 3.10 ou superior atrás de um proxy HTTPS. A porta interna padrão é 8080, configurável via `PORT`. A rota `GET /health` verifica o processo. O modelo padrão é `gpt-4.1-mini`, configurável via `OPENAI_MODEL`.
-4. No Android, abra **Configurar IA** e preencha o endereço completo `https://seu-servidor/ask` e o token da Aurora. Teste com **“Qual é o preço médio do quilo do tomate no varejo em São Paulo nesta semana?”**. Se houver fontes na resposta, os links aparecem abaixo dela.
+4. No Android, abra **Configurar IA** e preencha o endereço completo `https://seu-servidor/ask` e o token da Clô. Teste com **“Qual é o preço médio do quilo do tomate no varejo em São Paulo nesta semana?”**. Se houver fontes na resposta, os links aparecem abaixo dela.
 
 ## Compilar
 

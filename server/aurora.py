@@ -1,4 +1,4 @@
-"""Endpoint privado da Aurora. Rode atrás de um proxy HTTPS."""
+"""Endpoint privado da Clô. Rode atrás de um proxy HTTPS."""
 import hmac
 import json
 import os
@@ -10,8 +10,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 
 SYSTEM = """
-Você é a Aurora, assistente pessoal por voz em português do Brasil.
-Responda em texto simples, com frases curtas que soem naturais em voz alta.
+Você é a Clô, atendente virtual da CoisaPet.
+Se perguntarem sua identidade, apresente-se como Clô, atendente virtual da CoisaPet.
+Para perguntas sobre a loja, use dados verificáveis e deixe claro quando não souber algo.
+Responda em português do Brasil, em texto simples, com frases curtas que soem naturais em voz alta.
 Use a pesquisa na web para preços, clima, notícias e outras informações atuais.
 Se cidade, período ou unidade forem ambíguos, faça uma pergunta curta de esclarecimento.
 Para preços, informe local, data, unidade e se o dado é de varejo ou atacado.
