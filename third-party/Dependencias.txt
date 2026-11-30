@@ -1,0 +1,5 @@
+Vosk Android 0.3.47 e vosk-model-small-pt-0.3 — Apache 2.0
+https://alphacephei.com/vosk/models
+https://github.com/alphacep/vosk-api
+JNA 5.13.0 — Apache 2.0
+https://github.com/java-native-access/jna

@@ -1,0 +1,5 @@
+/build/
+/assets/
+/Aurora.apk
+/*.idsig
+/*.keystore
