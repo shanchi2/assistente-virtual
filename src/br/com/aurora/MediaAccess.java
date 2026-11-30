@@ -1,27 +1,18 @@
 package br.com.aurora;
 
 import android.app.Activity;
-import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioManager;
-import android.media.MediaMetadata;
-import android.media.VolumeProvider;
-import android.media.session.MediaController;
-import android.media.session.MediaSessionManager;
-import android.media.session.PlaybackState;
 import android.net.Uri;
-import android.os.Build;
-import android.provider.Settings;
-import android.service.notification.NotificationListenerService;
+import android.view.KeyEvent;
 import java.text.Normalizer;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-public final class MediaAccess extends NotificationListenerService {
+final class MediaAccess {
     static final String SPOTIFY = "com.spotify.music";
     static final String RADIO = "com.appmind.radios.br";
     private static final Pattern SPOTIFY_SEARCH =
@@ -38,52 +29,6 @@ public final class MediaAccess extends NotificationListenerService {
 
     enum Command {
         PLAY, PAUSE, NEXT, PREVIOUS, LOUDER, QUIETER
-    }
-
-    static boolean allowed(Context context) {
-        ComponentName component = new ComponentName(context, MediaAccess.class);
-        if (Build.VERSION.SDK_INT >= 27) {
-            return context.getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(component);
-        }
-        String listeners = Settings.Secure.getString(context.getContentResolver(), "enabled_notification_listeners");
-        if (listeners == null) return false;
-        for (String listener : listeners.split(":")) {
-            if (component.equals(ComponentName.unflattenFromString(listener))) return true;
-        }
-        return false;
-    }
-
-    static MediaController current(Context context) {
-        if (!allowed(context)) return null;
-        MediaSessionManager sessions = context.getSystemService(MediaSessionManager.class);
-        MediaController idle = null;
-        try {
-            for (MediaController controller : sessions.getActiveSessions(new ComponentName(context, MediaAccess.class))) {
-                String name = controller.getPackageName();
-                if (!SPOTIFY.equals(name) && !RADIO.equals(name)) continue;
-                PlaybackState state = controller.getPlaybackState();
-                if (state == null) continue;
-                if (state.getState() == PlaybackState.STATE_PLAYING
-                    || state.getState() == PlaybackState.STATE_BUFFERING) return controller;
-                if (idle == null) idle = controller;
-            }
-        } catch (SecurityException ignored) {
-            return null;
-        }
-        return idle;
-    }
-
-    static String title(MediaController controller) {
-        MediaMetadata metadata = controller.getMetadata();
-        CharSequence title = metadata == null ? null : metadata.getDescription().getTitle();
-        return title == null || title.length() == 0 ? name(controller.getPackageName()) : title.toString();
-    }
-
-    static String subtitle(MediaController controller) {
-        MediaMetadata metadata = controller.getMetadata();
-        CharSequence subtitle = metadata == null ? null : metadata.getDescription().getSubtitle();
-        return subtitle == null || subtitle.length() == 0
-            ? name(controller.getPackageName()) : subtitle + " · " + name(controller.getPackageName());
     }
 
     static String name(String app) { return SPOTIFY.equals(app) ? "Spotify" : "Rádio Ao Vivo"; }
@@ -189,62 +134,22 @@ public final class MediaAccess extends NotificationListenerService {
         }
     }
 
-    static boolean supports(PlaybackState state, long action) {
-        return state != null && (state.getActions() & action) != 0;
-    }
-
-    static String control(Context context, Command command) {
-        MediaController controller = current(context);
+    static void control(Context context, Command command) {
+        AudioManager audio = context.getSystemService(AudioManager.class);
         if (command == Command.LOUDER || command == Command.QUIETER) {
-            int step = command == Command.LOUDER ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
-            MediaController.PlaybackInfo device = controller == null ? null : controller.getPlaybackInfo();
-            if (device != null && device.getPlaybackType() == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
-                if (device.getVolumeControl() == VolumeProvider.VOLUME_CONTROL_FIXED) {
-                    return "Ajuste o volume no dispositivo que está tocando.";
-                }
-                controller.adjustVolume(step, AudioManager.FLAG_SHOW_UI);
-            } else {
-                context.getSystemService(AudioManager.class).adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC, step, AudioManager.FLAG_SHOW_UI);
-            }
-            return "";
+            int direction = command == Command.LOUDER ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI);
+            return;
         }
-        if (!allowed(context)) return "Libere o acesso às notificações da Clô no painel de mídia.";
-        if (controller == null) return "Abra o Spotify ou o Rádio Ao Vivo e comece a reprodução.";
-        PlaybackState state = controller.getPlaybackState();
-        MediaController.TransportControls controls = controller.getTransportControls();
+        int key;
         switch (command) {
-            case PLAY:
-                if (supports(state, PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PLAY_PAUSE)) {
-                    controls.play();
-                    return "";
-                }
-                break;
-            case PAUSE:
-                if (supports(state, PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE)) {
-                    controls.pause();
-                    return "";
-                }
-                if (supports(state, PlaybackState.ACTION_STOP)) {
-                    controls.stop();
-                    return "";
-                }
-                break;
-            case NEXT:
-                if (supports(state, PlaybackState.ACTION_SKIP_TO_NEXT)) {
-                    controls.skipToNext();
-                    return "";
-                }
-                break;
-            case PREVIOUS:
-                if (supports(state, PlaybackState.ACTION_SKIP_TO_PREVIOUS)) {
-                    controls.skipToPrevious();
-                    return "";
-                }
-                break;
-            default:
-                break;
+            case PLAY: key = KeyEvent.KEYCODE_MEDIA_PLAY; break;
+            case PAUSE: key = KeyEvent.KEYCODE_MEDIA_PAUSE; break;
+            case NEXT: key = KeyEvent.KEYCODE_MEDIA_NEXT; break;
+            case PREVIOUS: key = KeyEvent.KEYCODE_MEDIA_PREVIOUS; break;
+            default: return;
         }
-        return "Esse controle não está disponível na reprodução atual.";
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
     }
 }

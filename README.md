@@ -1,4 +1,4 @@
-# Clô 0.6
+# Clô 0.6.1
 
 Clô é a atendente virtual da CoisaPet. O aplicativo roda em Android 8 ou superior. A frase de ativação e a transcrição rodam no aparelho. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
 
@@ -15,8 +15,8 @@ O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas g
 
 ## Spotify e Rádio Ao Vivo
 
-- No cartão **Mídia**, toque em **Habilitar controles de mídia** e autorize a Clô no acesso a notificações do Android. Abra o Spotify ou o Rádio Ao Vivo, inicie a reprodução e volte ao painel. A Clô lê título e capa quando o player divulga essas informações e habilita os controles que ele oferece.
-- Use os botões do painel ou diga **“próxima faixa”**, **“faixa anterior”**, **“pause a música”**, **“retome a música”**, **“aumente o volume”** e **“abaixe o volume”**. O volume atua na mídia do Android ou no dispositivo remoto quando a sessão oferecer esse ajuste.
+- Abra o Spotify ou o Rádio Ao Vivo pelo cartão **Mídia**, inicie a reprodução e volte ao painel. A Clô envia comandos de mídia padrão ao player ativo do Android sem solicitar acesso às notificações.
+- Use os botões do painel ou diga **“próxima faixa”**, **“faixa anterior”**, **“pause a música”**, **“retome a música”**, **“aumente o volume”** e **“abaixe o volume”**. O volume atua na mídia do Android. O suporte aos botões de faixa depende do player.
 - **“Abre a rádio”** abre o aplicativo Radio Brasil da AppMind, ligado ao [Rádio Ao Vivo](https://www.radio-ao-vivo.com/). Use o botão para abrir o Spotify ou diga **“procura Legião Urbana no Spotify”** com o painel aberto. A seleção inicial da faixa ou estação é feita no respectivo app. O reconhecimento por IA ajuda a transcrever “Spotify”.
 - Depois de “Oi, Clô”, o painel mostra barras que reagem ao microfone e o bip toca com mais intensidade, respeitando o volume de mídia. O Android pode baixar temporariamente a reprodução durante a escuta.
 

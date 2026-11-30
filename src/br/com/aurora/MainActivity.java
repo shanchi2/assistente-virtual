@@ -61,7 +61,6 @@ public final class MainActivity extends Activity {
                 VoiceService.pendingLaunch = null;
                 mediaPanel.open(launch);
             }
-            mediaPanel.refresh();
             boolean capturing = VoiceService.listeningToQuestion;
             if (capturing != (waveform.getVisibility() == View.VISIBLE)) {
                 waveform.setVisibility(capturing ? View.VISIBLE : View.GONE);
@@ -449,7 +448,6 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         VoiceService.panelVisible = true;
-        mediaPanel.invalidateState();
         refresh.run();
     }
 

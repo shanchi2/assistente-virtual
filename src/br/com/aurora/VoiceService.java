@@ -353,13 +353,9 @@ public final class VoiceService extends Service {
         String normalized = MediaAccess.normalize(transcript);
         MediaAccess.Command command = MediaAccess.command(normalized);
         if (command != null) {
-            String error = MediaAccess.control(this, command);
-            if (error.isEmpty()) {
-                lastAnswer = new Online.Answer("Controle de mídia enviado.");
-                resumeListening();
-            } else {
-                showAndSpeak(new Online.Answer(error));
-            }
+            MediaAccess.control(this, command);
+            lastAnswer = new Online.Answer("Controle de mídia enviado.");
+            resumeListening();
             return true;
         }
         MediaAccess.Launch launch = MediaAccess.launchFor(transcript, normalized);
