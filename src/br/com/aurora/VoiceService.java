@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
@@ -29,6 +30,21 @@ public final class VoiceService extends Service {
     private static final String WAKE_PHRASES = "[\"oi flor\",\"olá flor\",\"oi\",\"olá\",\"[unk]\"]";
     private static final String COMMAND_PHRASES = "[\"que horas são\",\"qual é a hora\","
         + "\"que dia é hoje\",\"qual é a data de hoje\",\"data de hoje\",\"quem é você\",\"qual é seu nome\",\"[unk]\"]";
+    // Restrict sound-alike correction to a standalone sports scheduling question.
+    private static final Pattern NFL_SCHEDULE = Pattern.compile(
+        "^(?:(?:hoje|amanhã)\\s+)?(?:(?:tem|terá|vai ter|haverá|há)\\s+)?"
+        + "(?:algum\\s+)?jogos?\\s+d[ae]\\s+(?:nfl|n\\s+f\\s+l|ene\\s+efe\\s+ele|fé|fe)"
+        + "(?:\\s+(?:hoje|amanhã|esta noite|hoje à noite))[?.!]*$",
+        Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern NFL_NAME = Pattern.compile(
+        "(?iu)(\\bjogos?\\s+d[ae]\\s+)(?:nfl|n\\s+f\\s+l|ene\\s+efe\\s+ele|fé|fe)(?![\\p{L}])");
+
+    static String correctSpokenQuestion(String question) {
+        String text = question.replace("[unk]", "").trim().replaceAll("\\s+", " ");
+        if (!NFL_SCHEDULE.matcher(text).matches()) return question;
+        return NFL_NAME.matcher(text).replaceFirst("$1NFL");
+    }
+
     static volatile Online.Answer lastAnswer;
     static volatile String lastQuestion = "";
     private final ExecutorService network = Executors.newSingleThreadExecutor();
@@ -227,12 +243,14 @@ public final class VoiceService extends Service {
     }
 
     private void finishCapture(String localText, byte[] recording) {
+        String corrected = correctSpokenQuestion(localText);
+        boolean nflSchedule = NFL_SCHEDULE.matcher(corrected).matches();
         commandUntil = 0;
         paused = true;
         main.post(() -> {
             if (!running) return;
-            if (recording == null) {
-                answerQuestion(localText);
+            if (recording == null || nflSchedule) {
+                answerQuestion(corrected);
                 return;
             }
             status = "Entendendo sua pergunta…";
@@ -244,7 +262,7 @@ public final class VoiceService extends Service {
                 } catch (Exception failure) {
                     android.util.Log.w("Aurora", "Transcrição remota indisponível");
                 }
-                String resolved = transcript;
+                String resolved = correctSpokenQuestion(transcript);
                 main.post(() -> answerQuestion(resolved));
             });
         });

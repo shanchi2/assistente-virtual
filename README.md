@@ -1,4 +1,4 @@
-# Clô 0.4
+# Clô 0.5
 
 Clô é a atendente virtual da CoisaPet. O aplicativo roda em Android 8 ou superior. A frase de ativação e a transcrição rodam no aparelho. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
 
@@ -11,7 +11,12 @@ Baixe [Clo.apk](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/do
 3. Experimente **“Que horas são?”**, **“Qual é a data de hoje?”** ou **“Chove hoje em Cafelândia, São Paulo?”**. Para cidades com o mesmo nome, inclua o estado. A previsão de hoje usa a chance máxima diária de precipitação do Open-Meteo.
 4. Use **Desativar escuta** no app ou na notificação para parar.
 
-O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas gerais e pesquisar preços, configure a IA conforme a seção abaixo. A tela mostra a pergunta entendida, a resposta e os links das fontes que a consulta retornou. Se aparecer “Voz indisponível”, instale a voz em português do Brasil nas configurações de conversão de texto em fala.
+O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas gerais e pesquisar preços, configure a IA conforme a seção abaixo. A tela mostra a pergunta entendida e a resposta. A busca continua disponível para informações atuais, e as respostas são exibidas e faladas sem referências. Se aparecer “Voz indisponível”, instale a voz em português do Brasil nas configurações de conversão de texto em fala.
+
+## Novidades da 0.5
+
+- O aplicativo corrige “tem jogo da fé hoje?” para “tem jogo da NFL hoje?” quando reconhece esse padrão numa pergunta falada. Perguntas digitadas ficam como escritas.
+- A Clô responde de forma mais breve e omite links e referências. Para usar o novo padrão de respostas no Supabase, atualize o código da função e faça deploy novamente.
 
 ## Painel de mesa e voz
 
@@ -42,7 +47,7 @@ A pasta `server/` contém um servidor Python que chama a API Responses da OpenAI
 1. Use uma conta da API da OpenAI com faturamento habilitado. Configure `OPENAI_API_KEY` no ambiente do servidor. O uso da API e da busca pode gerar cobrança.
 2. Gere um token próprio para a Clô, por exemplo com `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`, e configure-o no servidor em `AURORA_TOKEN`. Não publique a chave ou o token no GitHub.
 3. Hospede o servidor atrás de HTTPS. Use o Dockerfile com contexto `server/` ou execute `python3 server/aurora.py` em Python 3.10 ou superior atrás de um proxy HTTPS. A porta interna padrão é 8080, configurável via `PORT`. A rota `GET /health` verifica o processo. O modelo padrão é `gpt-4.1-mini`, configurável via `OPENAI_MODEL`.
-4. No Android, abra **Configurar IA** e preencha o endereço completo `https://seu-servidor/ask` e o token da Clô. Teste com **“Qual é o preço médio do quilo do tomate no varejo em São Paulo nesta semana?”**. Se houver fontes na resposta, os links aparecem abaixo dela.
+4. No Android, abra **Configurar IA** e preencha o endereço completo `https://seu-servidor/ask` e o token da Clô. Teste com **“Qual é o preço médio do quilo do tomate no varejo em São Paulo nesta semana?”**.
 
 ## Compilar
 

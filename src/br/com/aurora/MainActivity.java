@@ -20,12 +20,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.text.InputType;
 import android.widget.EditText;
 import android.widget.ScrollView;
 import android.widget.Toast;
-import org.json.JSONObject;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -362,20 +360,6 @@ public final class MainActivity extends Activity {
         TextView result = label(rendered == null ? "Aguarde a resposta…" : rendered.text, 18, TEXT);
         result.setTextIsSelectable(true);
         resultPanel.addView(result);
-        if (rendered == null) return;
-        for (int index = 0; index < rendered.sources.length(); index++) {
-            JSONObject source = rendered.sources.optJSONObject(index);
-            if (source == null) continue;
-            String url = source.optString("url");
-            if (!Online.isHttps(url)) continue;
-            addButton(resultPanel, source.optString("title", url), view -> {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (android.content.ActivityNotFoundException ignored) {
-                    Toast.makeText(this, "Nenhum navegador disponível.", Toast.LENGTH_SHORT).show();
-                }
-            });
-        }
     }
 
     private void configure() {
@@ -416,10 +400,6 @@ public final class MainActivity extends Activity {
             settings.edit().putString("url", address).putString("token", secret).apply();
             dialog.dismiss();
         });
-    }
-
-    private void addButton(LinearLayout panel, String label, View.OnClickListener action) {
-        panel.addView(button(label, false, action), spaced(-1));
     }
 
     private void activate() {

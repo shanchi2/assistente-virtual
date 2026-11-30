@@ -21,7 +21,6 @@ final class Online {
     private static final Pattern WEATHER = Pattern.compile(
         "^(?:vai chover|chove|vai ter chuva|previs[aã]o do tempo|qual [ée] a previs[aã]o do tempo)(?: hoje)? (?:em|na cidade de|de|no|na) (.+?)(?: hoje)?[?.!]*$",
         Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    private static final String METEO = "https://open-meteo.com/";
     private static final String[] STATES = {
         "acre", "alagoas", "amapa", "amazonas", "bahia", "ceara", "distrito federal",
         "espirito santo", "goias", "maranhao", "mato grosso", "mato grosso do sul",
@@ -36,14 +35,7 @@ final class Online {
 
     static final class Answer {
         final String text;
-        final JSONArray sources;
-
-        Answer(String text, JSONArray sources) {
-            this.text = text;
-            this.sources = sources;
-        }
-
-        Answer(String text) { this(text, new JSONArray()); }
+        Answer(String text) { this.text = text; }
     }
 
     private final SharedPreferences settings;
@@ -77,13 +69,21 @@ final class Online {
         JSONArray messages = new JSONArray(conversation);
         messages.put(message("user", question));
         JSONObject data = request(server, token, new JSONObject().put("messages", messages));
-        String answer = data.getString("answer").trim();
+        String answer = cleanAnswer(data.getString("answer"));
         if (answer.isEmpty()) throw new IOException("Resposta vazia");
         conversation.add(message("user", question));
         conversation.add(message("assistant", answer));
         if (conversation.size() > 6) conversation.subList(0, 2).clear();
-        JSONArray sources = data.optJSONArray("sources");
-        return new Answer(answer, sources == null ? new JSONArray() : sources);
+        return new Answer(answer);
+    }
+
+    private static String cleanAnswer(String answer) {
+        return answer.replaceFirst("(?is)\\n+\\s*(?:\\*\\*)?(?:fontes?|referências?)(?:\\*\\*)?\\s*:.*$", "")
+            .replaceAll("(?i)\\s+fontes?\\s*:\\s*[^\\n]+$", "")
+            .replaceAll("(?i)\\[[^\\]\\n]+\\]\\(https?://[^)\\n]+\\)", "")
+            .replaceAll("(?i)https?://\\S+", "")
+            .replaceAll("[^]*", "")
+            .replace("**", "").replaceAll("[ \\t]+([,.!?])", "$1").trim();
     }
 
     boolean enabled(String option) {
@@ -190,9 +190,7 @@ final class Online {
         if (probabilities.isNull(0)) return new Answer("A previsão de chuva está indisponível para essa cidade.");
         int chance = probabilities.getInt(0);
         String location = place.getString("name") + ", " + place.optString("admin1");
-        return new Answer("Em " + location + ", a previsão de hoje indica chance de chuva de até "
-            + chance + " por cento. Fonte: Open-Meteo.",
-            new JSONArray().put(new JSONObject().put("title", "Open-Meteo").put("url", METEO)));
+        return new Answer("Hoje, em " + location + ", a chance de chuva chega a " + chance + " por cento.");
     }
 
     private static String normalize(String value) {
