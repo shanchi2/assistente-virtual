@@ -2,6 +2,9 @@ package br.com.aurora;
 
 import android.Manifest;
 import android.app.Activity;
+import android.graphics.BitmapFactory;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -46,6 +49,7 @@ public final class MainActivity extends Activity {
     private TextView status, clock, date, weather, weatherCity;
     private Button listenButton;
     private MediaPanel mediaPanel;
+    private SpotifyPanel spotifyPanel;
     private Waveform waveform;
     private View statusDot;
     private long clockMinute = Long.MIN_VALUE;
@@ -141,21 +145,33 @@ public final class MainActivity extends Activity {
             grid.addView(talk, new LinearLayout.LayoutParams(-1, -2));
         }
 
-        LinearLayout timeCard = card(glance);
-        GradientDrawable timeBackground = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{Color.rgb(63, 39, 105), Color.rgb(40, 37, 82), Color.rgb(24, 32, 55)});
-        timeBackground.setCornerRadius(dp(24));
-        timeBackground.setStroke(dp(1), 0x669681DF);
-        timeCard.setBackground(timeBackground);
-        clock = label("", landscape ? 76 : 68, TEXT);
+        boolean tablet = getResources().getConfiguration().smallestScreenWidthDp >= 600;
+        FrameLayout clockTile = photoTile("clo-lake.jpg", 0x66091A28, 0xEC111524);
+        LinearLayout.LayoutParams clockSize = spaced(-1);
+        clockSize.height = dp(landscape && tablet ? 282 : 219);
+        glance.addView(clockTile, clockSize);
+        LinearLayout timeCard = column();
+        timeCard.setGravity(Gravity.BOTTOM);
+        timeCard.setPadding(dp(23), dp(24), dp(23), dp(22));
+        clockTile.addView(timeCard, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        clock = label("", 96, TEXT);
+        clock.setAutoSizeTextTypeUniformWithConfiguration(42, landscape && tablet ? 114 : 96, 2,
+            android.util.TypedValue.COMPLEX_UNIT_SP);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setSingleLine(true);
         clock.setLetterSpacing(-0.045f);
         date = label("", 17, ACCENT);
-        timeCard.addView(clock);
+        clock.setIncludeFontPadding(false);
+        timeCard.addView(clock, new LinearLayout.LayoutParams(-1, dp(landscape && tablet ? 122 : 101)));
         timeCard.addView(date);
 
-        LinearLayout weatherCard = card(glance);
+        FrameLayout weatherTile = photoTile("clo-dawn.jpg", 0xBD253554, 0xF0192637);
+        LinearLayout.LayoutParams weatherSize = spaced(-1);
+        weatherSize.height = dp(112);
+        glance.addView(weatherTile, weatherSize);
+        LinearLayout weatherCard = column();
+        weatherCard.setPadding(dp(19), dp(18), dp(19), dp(18));
+        weatherTile.addView(weatherCard, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
         LinearLayout weatherRow = row();
         weatherRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout weatherText = column();
@@ -166,7 +182,7 @@ public final class MainActivity extends Activity {
         weatherRow.addView(weatherText, new LinearLayout.LayoutParams(0, -2, 1));
         weatherRow.addView(button("Cidade", false, view -> chooseCity()));
         weatherCard.addView(weatherRow);
-        mediaPanel = new MediaPanel(this, card(glance));
+
 
         LinearLayout controls = card(talk);
         LinearLayout indicator = row();
@@ -232,6 +248,8 @@ public final class MainActivity extends Activity {
         answerBackground.setStroke(dp(1), 0x665F5090);
         resultPanel.setBackground(answerBackground);
         resultPanel.setVisibility(View.GONE);
+        mediaPanel = new MediaPanel(this, card(talk));
+        spotifyPanel = new SpotifyPanel(this, card(talk));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -240,6 +258,28 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
         applyDeskMode();
         refreshWeather();
+        handleSignIn(getIntent());
+    }
+
+    private FrameLayout photoTile(String asset, int top, int bottom) {
+        FrameLayout tile = new FrameLayout(this);
+        tile.setBackground(surface(0xFF253345, 28));
+        tile.setClipToOutline(true);
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        try (java.io.InputStream input = getAssets().open(asset)) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+            image.setImageBitmap(BitmapFactory.decodeStream(input, null, options));
+        } catch (java.io.IOException ignored) {
+            // The gradient remains readable without a photo.
+        }
+        tile.addView(image, new FrameLayout.LayoutParams(-1, -1));
+        View shade = new View(this);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, bottom}));
+        tile.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+        return tile;
     }
 
     int dp(int value) {
@@ -280,7 +320,9 @@ public final class MainActivity extends Activity {
     private LinearLayout card(LinearLayout parent) {
         LinearLayout view = column();
         view.setPadding(dp(20), dp(16), dp(20), dp(16));
-        GradientDrawable background = surface(SURFACE, 24);
+        GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xFF30364F, SURFACE, 0xFF171C29});
+        background.setCornerRadius(dp(27));
         background.setStroke(dp(1), 0x2A9897BF);
         view.setBackground(background);
         parent.addView(view, spaced(-1));
@@ -392,7 +434,22 @@ public final class MainActivity extends Activity {
         });
     }
 
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleSignIn(intent);
+    }
+
+    private void handleSignIn(Intent intent) {
+        if (intent == null || intent.getData() == null) return;
+        android.net.Uri redirect = intent.getData();
+        if ("br.com.aurora.spotify".equals(redirect.getScheme()) && "callback".equals(redirect.getHost())) {
+            intent.setData(null);
+            spotifyPanel.accept(redirect);
+        }
+    }
+
     @Override protected void onDestroy() {
+        spotifyPanel.close();
         dashboardNetwork.shutdownNow();
         super.onDestroy();
     }
@@ -474,6 +531,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         VoiceService.panelVisible = true;
+        spotifyPanel.refresh();
         refresh.run();
     }
 

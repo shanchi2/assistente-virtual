@@ -169,14 +169,19 @@ public final class VoiceService extends Service {
             capture.position(44);
             boolean recordQuestion = false;
             boolean capturing = false;
+            int partialCheck = 0;
+            String lastPartial = "";
+            float ambientLevel = 0.0025f;
 
             while (running) {
                 boolean discard = paused;
                 int count = microphone.read(samples, 0, samples.length);
                 if (count < 0) throw new IOException("Falha na leitura do microfone");
                 if (discard || paused || count == 0 || !running) continue;
+                float rms = rms(samples, count);
                 long deadline = commandUntil;
                 if (deadline == 0) {
+                    ambientLevel += (rms - ambientLevel) * (rms < ambientLevel ? 0.12f : 0.009f);
                     if (wake.acceptWaveForm(samples, count)) {
                         handleWake(text(wake.getResult()));
                         if (paused) wake.reset();
@@ -187,18 +192,16 @@ public final class VoiceService extends Service {
                     capturing = true;
                     capture.position(44);
                     recordQuestion = online.enabled("cloud_transcription");
-                    endpoint.reset();
+                    endpoint.reset(ambientLevel);
                     segments.setLength(0);
                     localFallback = "";
+                    partialCheck = 0;
+                    lastPartial = "";
                 }
 
-                double energy = 0;
-                for (int index = 0; index < count; index++) {
-                    double sample = samples[index] / 32768.0;
-                    energy += sample * sample;
-                    if (recordQuestion && capture.remaining() >= 2) capture.putShort(samples[index]);
+                if (recordQuestion) {
+                    for (int index = 0; index < count && capture.remaining() >= 2; index++) capture.putShort(samples[index]);
                 }
-                float rms = (float) Math.sqrt(energy / count);
                 microphoneLevel = Math.min(1, rms * 7);
                 endpoint.add(rms, count);
                 if (local.acceptWaveForm(samples, count)) {
@@ -206,12 +209,21 @@ public final class VoiceService extends Service {
                     if (isLocalCommand(heard)) localFallback = heard;
                 }
                 boolean end = command.acceptWaveForm(samples, count);
-                if (end) appendSegment(segments, text(command.getResult()));
+                if (end) {
+                    lastPartial = "";
+                    String completed = text(command.getResult());
+                    if (!completed.isEmpty()) {
+                        appendSegment(segments, completed);
+                        endpoint.recognizedEnd();
+                    }
+                } else if (++partialCheck >= 5) {
+                    partialCheck = 0;
+                    String partial = new JSONObject(command.getPartialResult()).optString("partial");
+                    if (!partial.isEmpty() && !partial.equals(lastPartial)) endpoint.recognizedContinuation();
+                    lastPartial = partial;
+                }
                 boolean timedOut = SystemClock.elapsedRealtime() >= deadline;
-                boolean localReady = !recordQuestion && (end && segments.length() > 0
-                    || !localFallback.isEmpty() && segments.length() == 0
-                        && new JSONObject(command.getPartialResult()).optString("partial").isEmpty());
-                if (!(localReady || endpoint.ended() || endpoint.startTimedOut() || timedOut)) continue;
+                if (!(endpoint.ended() || endpoint.startTimedOut() || timedOut)) continue;
 
                 if (!end) appendSegment(segments, text(command.getFinalResult()));
                 String heard = segments.length() > 0 ? segments.toString() : localFallback;
@@ -238,6 +250,15 @@ public final class VoiceService extends Service {
         } finally {
             if (microphone != null) microphone.release();
         }
+    }
+
+    private static float rms(short[] samples, int length) {
+        double squares = 0;
+        for (int i = 0; i < length; i++) {
+            double value = samples[i] / 32768.0;
+            squares += value * value;
+        }
+        return (float) Math.sqrt(squares / length);
     }
 
     private static String text(String result) throws org.json.JSONException {
@@ -278,7 +299,7 @@ public final class VoiceService extends Service {
         String corrected = correctSpokenQuestion(localText);
         boolean nflSchedule = NFL_SCHEDULE.matcher(corrected).matches();
         String command = MediaAccess.normalize(corrected);
-        boolean mediaCommand = MediaAccess.command(command) != null || MediaAccess.launchFor(corrected, command) != null;
+        boolean mediaCommand = MediaAccess.command(command) != null || MediaAccess.spotifyCommand(command) != null || MediaAccess.launchFor(corrected, command) != null;
         listeningToQuestion = false;
         microphoneLevel = 0;
         commandUntil = 0;
@@ -351,12 +372,34 @@ public final class VoiceService extends Service {
 
     private boolean isLocalCommand(String text) {
         String command = MediaAccess.normalize(text.replace("[unk]", ""));
-        return localAnswer(text) != null || MediaAccess.command(command) != null
+        return localAnswer(text) != null || MediaAccess.command(command) != null || MediaAccess.spotifyCommand(command) != null
             || MediaAccess.launchFor(text, command) != null;
     }
 
     private boolean handleMedia(String transcript) {
         String normalized = MediaAccess.normalize(transcript);
+        MediaAccess.Command spotifyCommand = MediaAccess.spotifyCommand(normalized);
+        if (spotifyCommand != null) {
+            Spotify spotify = new Spotify(this);
+            if (!spotify.connected()) {
+                showAndSpeak(new Online.Answer("Conecte sua conta no cartão do Spotify."));
+                return true;
+            }
+            status = "Enviando comando ao Spotify…";
+            network.execute(() -> {
+                try {
+                    spotify.control(spotifyCommand);
+                    main.post(() -> {
+                        if (!running) return;
+                        lastAnswer = new Online.Answer("Controle enviado ao Spotify.");
+                        resumeListening();
+                    });
+                } catch (Exception failure) {
+                    main.post(() -> showAndSpeak(new Online.Answer(Spotify.message(failure))));
+                }
+            });
+            return true;
+        }
         MediaAccess.Command command = MediaAccess.command(normalized);
         if (command != null) {
             MediaAccess.control(this, command);

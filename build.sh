@@ -15,6 +15,7 @@ curl -fLsS "$maven/com/alphacephei/vosk-android/0.3.47/vosk-android-0.3.47.aar" 
 curl -fLsS "$maven/net/java/dev/jna/jna/5.13.0/jna-5.13.0.aar" -o "$tmp/jna.aar"
 curl -fLsS https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip -o "$tmp/assets/model.zip"
 cp third-party/* "$tmp/assets/"
+cp dashboard/*.jpg "$tmp/assets/"
 for lib in vosk jna; do
     unzip -p "$tmp/$lib.aar" classes.jar > "$tmp/$lib.jar"
 done

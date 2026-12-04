@@ -14,9 +14,13 @@ import java.util.regex.Pattern;
 
 final class MediaAccess {
     static final String SPOTIFY = "com.spotify.music";
+    static final String YOUTUBE = "com.google.android.youtube";
     static final String RADIO = "com.appmind.radios.br";
     private static final Pattern SPOTIFY_SEARCH =
         Pattern.compile("(?iu)^(?:busque|busca|buscar|procure|procura|procurar|pesquise|pesquisa|pesquisar|toque|toca|coloque|coloca) (.+?) no spotif[yi][?.!]*$");
+
+    private static final Pattern YOUTUBE_SEARCH =
+        Pattern.compile("(?iu)^(?:busque|busca|procure|procura|pesquise|pesquisa|toque|toca|mostre|mostra) (.+?) no you\\s*tube[?.!]*$");
 
     static final class Launch {
         final String application;
@@ -31,7 +35,10 @@ final class MediaAccess {
         PLAY, PAUSE, NEXT, PREVIOUS, LOUDER, QUIETER
     }
 
-    static String name(String app) { return SPOTIFY.equals(app) ? "Spotify" : "Rádio Ao Vivo"; }
+    static String name(String app) {
+        if (SPOTIFY.equals(app)) return "Spotify";
+        return YOUTUBE.equals(app) ? "YouTube" : "Rádio Ao Vivo";
+    }
 
     static Command command(String normalized) {
         switch (normalized) {
@@ -93,6 +100,13 @@ final class MediaAccess {
         }
     }
 
+    static Command spotifyCommand(String normalized) {
+        if (normalized.matches("(?:pause|pausa|pausar|pare) o spotif[yi]")) return Command.PAUSE;
+        if (normalized.matches("(?:retome|retoma|continue|reproduza) o spotif[yi]")) return Command.PLAY;
+        String action = normalized.replaceFirst(" no spotif[yi]$", "");
+        return action.equals(normalized) ? null : command(action);
+    }
+
     static String normalize(String phrase) {
         return Normalizer.normalize(phrase, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
             .toLowerCase(Locale.ROOT).replaceAll("[?.!]+$", "").trim().replaceAll("\\s+", " ");
@@ -103,17 +117,27 @@ final class MediaAccess {
         if (normalized.matches("(?:abre|abra|abrir|toca|toque)(?: (?:o|a))? radio(?: ao vivo)?")) {
             return new Launch(RADIO, "");
         }
+        if (normalized.matches("(?:abre|abra|abrir)(?: o)? you\\s*tube")) return new Launch(YOUTUBE, "");
         Matcher match = SPOTIFY_SEARCH.matcher(phrase.trim());
-        return match.matches() ? new Launch(SPOTIFY, match.group(1).trim()) : null;
+        if (match.matches()) return new Launch(SPOTIFY, match.group(1).trim());
+        Matcher video = YOUTUBE_SEARCH.matcher(phrase.trim());
+        return video.matches() ? new Launch(YOUTUBE, video.group(1).trim()) : null;
     }
 
     static String open(Activity activity, Launch launch) {
+        String query = Uri.encode(launch.query);
+        String address;
         Intent intent;
-        if (!launch.query.isEmpty()) {
-            intent = new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(launch.query)))
-                .setPackage(SPOTIFY);
+        if (YOUTUBE.equals(launch.application)) {
+            address = launch.query.isEmpty() ? "https://www.youtube.com/" : "https://www.youtube.com/results?search_query=" + query;
+            intent = new Intent(Intent.ACTION_VIEW, Uri.parse(address)).setPackage(YOUTUBE);
+        } else if (SPOTIFY.equals(launch.application)) {
+            address = "https://open.spotify.com/" + (launch.query.isEmpty() ? "" : "search/" + query);
+            intent = launch.query.isEmpty() ? activity.getPackageManager().getLaunchIntentForPackage(SPOTIFY)
+                : new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + query)).setPackage(SPOTIFY);
         } else {
-            intent = activity.getPackageManager().getLaunchIntentForPackage(launch.application);
+            address = "https://www.radio-ao-vivo.com/";
+            intent = activity.getPackageManager().getLaunchIntentForPackage(RADIO);
         }
         try {
             if (intent != null) {
@@ -121,11 +145,8 @@ final class MediaAccess {
                 return null;
             }
         } catch (ActivityNotFoundException ignored) {
-            // Open the public service if there is no installed app for the action.
+            // Use the public service in a browser when the installed app is unavailable.
         }
-        String address = SPOTIFY.equals(launch.application)
-            ? "https://open.spotify.com/" + (launch.query.isEmpty() ? "" : "search/" + Uri.encode(launch.query))
-            : "https://www.radio-ao-vivo.com/";
         try {
             activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address)));
             return null;

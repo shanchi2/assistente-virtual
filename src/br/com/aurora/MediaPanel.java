@@ -22,6 +22,8 @@ final class MediaPanel {
             view -> open(new MediaAccess.Launch(MediaAccess.SPOTIFY, "")), false);
         addButton(shortcuts, "Rádio Ao Vivo", "Abrir Rádio Ao Vivo",
             view -> open(new MediaAccess.Launch(MediaAccess.RADIO, "")), false);
+        addButton(shortcuts, "YouTube", "Abrir YouTube",
+            view -> open(new MediaAccess.Launch(MediaAccess.YOUTUBE, "")), false);
         card.addView(shortcuts, activity.spaced(-1));
 
         LinearLayout playback = activity.row();

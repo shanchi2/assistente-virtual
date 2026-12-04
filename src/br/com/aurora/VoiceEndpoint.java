@@ -1,33 +1,45 @@
 package br.com.aurora;
 
-/** Finds the end of a spoken question in 20 millisecond microphone frames. */
+/** Combines relative microphone level and a settled speech recognizer. */
 final class VoiceEndpoint {
-    private static final int SAMPLE_RATE = 16_000;
-    private static final int START_SAMPLES = SAMPLE_RATE * 6;
-    private static final int SILENCE_SAMPLES = SAMPLE_RATE * 7 / 10;
-    private static final int MIN_VOICE_SAMPLES = SAMPLE_RATE / 10;
-    private float noiseFloor = 0.0025f;
+    private static final int RATE = 16_000;
+    private float noiseFloor;
+    private float speechLevel;
     private int elapsedSamples;
     private int voiceSamples;
     private int quietSamples;
+    private int completedAt;
 
-    void reset() {
-        noiseFloor = 0.0025f;
+    void reset(float ambientLevel) {
+        noiseFloor = Math.max(0.001f, Math.min(ambientLevel, 0.03f));
+        speechLevel = 0;
         elapsedSamples = voiceSamples = quietSamples = 0;
+        completedAt = -1;
     }
 
     void add(float rms, int samples) {
         elapsedSamples += samples;
-        if (rms >= Math.max(0.006f, noiseFloor * 2.8f)) {
+        speechLevel = Math.max(rms, speechLevel * 0.997f);
+        float threshold = Math.max(0.005f, Math.max(noiseFloor * 2.0f, speechLevel * 0.15f));
+        if (rms >= threshold) {
             voiceSamples += samples;
             quietSamples = 0;
         } else {
             quietSamples += samples;
-            if (!hasSpeech()) noiseFloor += (rms - noiseFloor) * 0.12f;
+            noiseFloor += (rms - noiseFloor) * (rms < noiseFloor ? 0.15f : 0.045f);
         }
     }
 
-    boolean hasSpeech() { return voiceSamples >= MIN_VOICE_SAMPLES; }
-    boolean ended() { return hasSpeech() && quietSamples >= SILENCE_SAMPLES; }
-    boolean startTimedOut() { return !hasSpeech() && elapsedSamples >= START_SAMPLES; }
+    void recognizedEnd() { completedAt = elapsedSamples; }
+    void recognizedContinuation() {
+        completedAt = -1;
+        quietSamples = 0;
+    }
+    boolean hasSpeech() { return voiceSamples >= RATE / 10; }
+    boolean ended() {
+        return hasSpeech() && quietSamples >= RATE * 13 / 20
+            || completedAt >= 0 && elapsedSamples - completedAt >= RATE * 11 / 20;
+    }
+
+    boolean startTimedOut() { return !hasSpeech() && elapsedSamples >= RATE * 6; }
 }

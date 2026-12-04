@@ -1,4 +1,4 @@
-# Clô 0.7
+# Clô 0.8
 
 Clô é a atendente virtual da CoisaPet. O aplicativo roda em Android 8 ou superior. A frase de ativação e a transcrição rodam no aparelho. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
 
@@ -15,7 +15,7 @@ O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas g
 
 ## Escuta mais rápida
 
-O bip de ativação é curto e o microfone passa para a pergunta cerca de 115 ms após o início do sinal. O painel acompanha a escuta com um indicador e o espectro de áudio. Com o reconhecimento pela IA ativado, o app usa o áudio e uma pausa de aproximadamente 700 ms para identificar o fim da fala, com limite de 15 segundos por pergunta.
+O bip de ativação é curto e o microfone passa para a pergunta cerca de 115 ms após o início do sinal. O painel acompanha a escuta com um indicador e o espectro de áudio. A Clô estima o ruído ambiente antes da pergunta e encerra a escuta após cerca de 650 ms de silêncio relativo. Quando o reconhecedor fecha um trecho, uma janela adicional permite retomar a fala. O limite total continua sendo de 15 segundos por pergunta.
 
 A função do Supabase pede a resposta principal logo na primeira frase e um resumo curto para explicações longas. Atualize o código da função para aplicar o novo padrão.
 
@@ -67,3 +67,13 @@ A pasta `server/` contém um servidor Python que chama a API Responses da OpenAI
 Use Bash, JDK 17 ou 21, curl, zip, unzip e o Android SDK com plataforma 35 e Build Tools 35.0.0. Configure `ANDROID_HOME` ou `ANDROID_SDK_ROOT` e execute `./build.sh`. O script baixa as bibliotecas e o modelo e gera `Aurora.apk`, assinado para testes. Guarde a mesma chave para atualizar versões que você compilar.
 
 O [ZIP com o código](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Aurora-codigo.zip) também inclui o servidor.
+
+## Spotify, YouTube e painel 0.8
+
+Para conectar uma conta Spotify de teste, crie um aplicativo com **Web API** no [Spotify for Developers](https://developer.spotify.com/dashboard) e registre `br.com.aurora.spotify://callback` como **Redirect URI**. No cartão **Spotify → Conectar**, informe o **Client ID** e autorize o acesso pelo navegador. Use Spotify Premium para o controle por Spotify Connect. Em modo de desenvolvimento, o proprietário do aplicativo precisa de Premium e a conta que vai testar precisa estar autorizada no aplicativo do Spotify.
+
+O cartão exibe até cinco faixas recentes da conta. Abra o Spotify no dispositivo desejado e comece a reprodução para usá-lo como player ativo. Toque numa faixa recente para reproduzi-la nesse dispositivo ou use os controles. O Spotify pode restringir o volume de alguns dispositivos. Pela voz, use **“próxima faixa no Spotify”** para direcionar o comando à integração.
+
+O atalho **YouTube** abre o aplicativo ou o navegador. Pelo microfone, diga **“procura jazz no YouTube”** para abrir a busca.
+
+Fotos do painel disponíveis no Pexels: [James Wheeler](https://www.pexels.com/photo/lake-and-mountain-417074/) e [Oskar Gross](https://www.pexels.com/photo/sunrise-over-mountain-lake-with-forest-38014054/).
