@@ -65,9 +65,15 @@ public final class RadioService extends Service {
     static String command(Context context, RadioStations.Command command) {
         List<RadioStations.Station> stations = RadioStations.saved(context);
         switch (command.action) {
+            case DEMO:
+                return play(context, RadioStations.demo()) ? "" : "Abra a Clô para reproduzir o teste de som.";
             case TUNE:
                 RadioStations.Station requested = RadioStations.find(stations, command.station);
-                if (requested == null) return "Escolha ou adicione a estação no cartão Rádio.";
+                if (requested == null && command.station == null) {
+                    return play(context, RadioStations.demo())
+                        ? "" : "Abra a Clô para ligar o rádio.";
+                }
+                if (requested == null) return "Não encontrei essa estação. Veja os nomes salvos no cartão Rádio.";
                 return play(context, requested) ? "" : "Abra o painel da Clô para ligar a rádio.";
             case NEXT:
             case PREVIOUS:

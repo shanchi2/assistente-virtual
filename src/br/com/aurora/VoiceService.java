@@ -30,9 +30,11 @@ public final class VoiceService extends Service {
     private static final String WAKE_PHRASES = "[\"oi flor\",\"olá flor\",\"oi\",\"olá\",\"[unk]\"]";
     private static final String COMMAND_PHRASES = "[\"que horas são\",\"qual é a hora\","
         + "\"que dia é hoje\",\"qual é a data de hoje\",\"data de hoje\",\"quem é você\",\"qual é seu nome\","
-        + "\"pause a música\",\"pause a rádio\",\"retome a música\",\"próxima faixa\",\"faixa anterior\","
-        + "\"aumente o volume\",\"abaixe o volume\",\"abre a rádio\",\"toca a rádio\",\"próxima estação\","
-        + "\"próxima rádio\",\"agenda de hoje\",\"minha agenda\",\"próximo compromisso\",\"[unk]\"]";
+        + "\"pause a rádio\",\"retome a rádio\",\"aumente o volume\",\"abaixe o volume\","
+        + "\"abre a rádio\",\"toca a rádio\",\"tocar rádio\",\"liga a rádio\",\"próxima estação\",\"próxima rádio\","
+        + "\"teste de som\",\"toca o teste de som\",\"agenda de hoje\",\"minha agenda\","
+        + "\"leia minha agenda\",\"ler minha agenda\",\"lê minha agenda\",\"mostra minha agenda\","
+        + "\"qual é meu próximo compromisso\",\"próximo compromisso\",\"[unk]\"]";
     // Restrict sound-alike correction to a standalone sports scheduling question.
     private static final Pattern NFL_SCHEDULE = Pattern.compile(
         "^(?:(?:hoje|amanhã)\\s+)?(?:(?:tem|terá|vai ter|haverá|há)\\s+)?"
@@ -148,6 +150,7 @@ public final class VoiceService extends Service {
              Recognizer command = new Recognizer(model, 16000);
              Recognizer local = new Recognizer(model, 16000, COMMAND_PHRASES)) {
             if (!running) return;
+            local.setWords(true);
             int minimum = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             if (minimum <= 0) throw new IOException("Formato de áudio indisponível");
             microphone = new AudioRecord(MediaRecorder.AudioSource.MIC, 16000,
@@ -164,6 +167,7 @@ public final class VoiceService extends Service {
             VoiceEndpoint endpoint = new VoiceEndpoint();
             StringBuilder segments = new StringBuilder();
             String localFallback = "";
+            boolean localCertain = false;
             ByteBuffer capture = ByteBuffer.allocate(44 + 15 * 16000 * 2).order(ByteOrder.LITTLE_ENDIAN);
             capture.position(44);
             boolean recordQuestion = false;
@@ -194,6 +198,7 @@ public final class VoiceService extends Service {
                     endpoint.reset(ambientLevel);
                     segments.setLength(0);
                     localFallback = "";
+                    localCertain = false;
                     partialCheck = 0;
                     lastPartial = "";
                 }
@@ -204,8 +209,12 @@ public final class VoiceService extends Service {
                 microphoneLevel = Math.min(1, rms * 7);
                 endpoint.add(rms, count);
                 if (local.acceptWaveForm(samples, count)) {
-                    String heard = text(local.getResult());
-                    if (isLocalCommand(heard)) localFallback = heard;
+                    JSONObject result = new JSONObject(local.getResult());
+                    String heard = result.optString("text").trim();
+                    if (isLocalCommand(heard)) {
+                        localFallback = heard;
+                        localCertain = firmLocal(result);
+                    }
                 }
                 boolean end = command.acceptWaveForm(samples, count);
                 if (end) {
@@ -225,8 +234,14 @@ public final class VoiceService extends Service {
                 if (!(endpoint.ended() || endpoint.startTimedOut() || timedOut)) continue;
 
                 if (!end) appendSegment(segments, text(command.getFinalResult()));
-                String heard = segments.length() > 0 ? segments.toString() : localFallback;
-                if (!heard.isEmpty() || recordQuestion && endpoint.hasSpeech()) {
+                JSONObject tail = new JSONObject(local.getFinalResult());
+                String localTail = tail.optString("text").trim();
+                if (isLocalCommand(localTail)) {
+                    localFallback = localTail;
+                    localCertain = firmLocal(tail);
+                }
+                String heard = preferLocal(segments.toString(), localFallback, localCertain);
+                if (!heard.isEmpty() || endpoint.hasSpeech()) {
                     finishCapture(heard, recordQuestion ? wav(capture) : null);
                 } else {
                     commandUntil = 0;
@@ -379,12 +394,37 @@ public final class VoiceService extends Service {
         return localAnswer(text) != null || RadioStations.parse(command) != null || Agenda.asked(command);
     }
 
+    private static boolean firmLocal(JSONObject result) {
+        org.json.JSONArray words = result.optJSONArray("result");
+        if (words == null || words.length() < 3) return false;
+        for (int i = 0; i < words.length(); i++) {
+            JSONObject word = words.optJSONObject(i);
+            if (word == null || word.optDouble("conf", 0) < 0.85) return false;
+        }
+        return true;
+    }
+
+    private String preferLocal(String open, String local, boolean localCertain) {
+        String unrestricted = open.replace("[unk]", "").trim();
+        if (local.isEmpty() || isLocalCommand(unrestricted)) return unrestricted;
+        if (unrestricted.isEmpty()) return local;
+        String words = RadioStations.normalized(unrestricted);
+        if (localCertain && words.split(" ").length < 3 && (Agenda.asked(local)
+                || RadioStations.parse(local) != null)) return local;
+        if (Agenda.asked(local) && words.matches(".*\\b(minha agenda|agenda de hoje|meu compromisso)\\b.*")) return local;
+        if (RadioStations.parse(local) != null && words.matches(".*\\b(toca|toque|tocar|liga|ligue) (?:a )?(?:radio|teste)\\b.*")) return local;
+        return unrestricted;
+    }
+
     private boolean handleRadio(String transcript) {
         RadioStations.Command command = RadioStations.parse(transcript);
         if (command == null) return false;
+        boolean demo = command.action == RadioStations.Action.TUNE && command.station == null
+            && RadioStations.saved(this).isEmpty();
         String hint = RadioService.command(this, command);
         if (hint.isEmpty()) {
-            lastAnswer = new Online.Answer("Controle de rádio enviado.");
+            lastAnswer = new Online.Answer(demo ? "Teste de som. Para escutar ao vivo, adicione uma estação no cartão Rádio."
+                : "Controle de rádio enviado.");
             resumeListening();
         } else {
             showAndSpeak(new Online.Answer(hint));
@@ -402,12 +442,10 @@ public final class VoiceService extends Service {
             String reply;
             try {
                 boolean today = RadioStations.normalized(transcript).contains("hoje");
-                java.util.List<Agenda.Entry> entries = Agenda.upcoming(this, today);
-                if (entries.isEmpty()) reply = today ? "Sem compromissos restantes hoje." : "Sem compromissos nos próximos dias.";
+                if (!Agenda.hasCalendars(this)) reply = "Não encontrei um calendário sincronizado. Abra o Google Agenda no tablet e confira sua conta.";
                 else {
-                    Agenda.Entry first = entries.get(0);
-                    reply = "Próximo compromisso: " + first.title + ". " + first.time + ".";
-                    if (today && entries.size() > 1) reply += " Você ainda tem outros compromissos hoje.";
+                    java.util.List<Agenda.Entry> entries = Agenda.upcoming(this, today);
+                    reply = Agenda.spoken(entries, today, RadioStations.normalized(transcript).contains("proximo compromisso"));
                 }
             } catch (RuntimeException failure) {
                 reply = "Não consegui ler a agenda do Android.";

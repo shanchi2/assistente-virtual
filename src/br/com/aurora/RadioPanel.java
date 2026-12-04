@@ -92,7 +92,7 @@ final class RadioPanel {
         AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle("Estações")
             .setItems(titles, (popup, index) -> {
                 RadioStations.Station station = index == stations.size()
-                    ? new RadioStations.Station("Teste de som da Clô", RadioStations.DEMO) : stations.get(index);
+                    ? RadioStations.demo() : stations.get(index);
                 if (!RadioService.play(activity, station)) Toast.makeText(activity, "Não consegui ligar o player.", Toast.LENGTH_SHORT).show();
             }).setPositiveButton("Adicionar", (popup, which) -> edit(stations))
             .setNegativeButton("Fechar", null);

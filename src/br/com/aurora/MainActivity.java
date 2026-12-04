@@ -139,6 +139,12 @@ public final class MainActivity extends Activity {
             if (VoiceService.active) stopService(new Intent(this, VoiceService.class));
             else activate();
         });
+        listenButton.setTooltipText("Microfone · segure para falar agora");
+        listenButton.setOnLongClickListener(view -> {
+            if (!VoiceService.active) return false;
+            startService(new Intent(this, VoiceService.class).setAction("listen_once"));
+            return true;
+        });
         LinearLayout.LayoutParams mic = new LinearLayout.LayoutParams(dp(52), dp(52));
         mic.rightMargin = dp(8);
         top.addView(listenButton, mic);
@@ -447,14 +453,20 @@ public final class MainActivity extends Activity {
         agendaPermission.setVisibility(View.GONE);
         dashboardNetwork.execute(() -> {
             java.util.List<Agenda.Entry> upcoming;
-            try { upcoming = Agenda.upcoming(this, false); }
-            catch (RuntimeException unavailable) { upcoming = null; }
+            boolean synced = false;
+            try {
+                synced = Agenda.hasCalendars(this);
+                upcoming = synced ? Agenda.upcoming(this, false) : java.util.Collections.emptyList();
+            } catch (RuntimeException unavailable) { upcoming = null; }
+            boolean hasCalendar = synced;
             java.util.List<Agenda.Entry> result = upcoming;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 agendaEntries.removeAllViews();
                 if (result == null || result.isEmpty()) {
-                    agendaEntries.addView(label(result == null ? "Agenda indisponível" : "Sem compromissos próximos", 14, MUTED), spaced(-1));
+                    String message = result == null ? "Agenda indisponível" : hasCalendar ? "Sem compromissos próximos"
+                        : "Nenhum calendário sincronizado. Abra o Google Agenda no tablet.";
+                    agendaEntries.addView(label(message, 14, MUTED), spaced(-1));
                     return;
                 }
                 for (int i = 0; i < Math.min(2, result.size()); i++) {

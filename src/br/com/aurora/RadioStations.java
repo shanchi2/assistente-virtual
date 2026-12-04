@@ -13,10 +13,11 @@ import java.util.regex.Pattern;
 
 final class RadioStations {
     static final String DEMO = "asset:clo-demo.wav";
+    private static final Pattern DEMO_COMMAND = Pattern.compile("^(?:(?:toque|toca|tocar|faca|faz) (?:o |um )?)?(?:o )?teste (?:de )?(?:som|audio|sol)$");
     private static final Pattern TUNE = Pattern.compile(
         "^(?:toque|toca|tocar|coloque|coloca|sintonize|sintoniza|abra|abre|troque para|mude para)(?: (?:a|na|o))? radio(?: (.+))?$");
 
-    enum Action { TUNE, NEXT, PREVIOUS, PAUSE, RESUME, LOUDER, QUIETER }
+    enum Action { DEMO, TUNE, NEXT, PREVIOUS, PAUSE, RESUME, LOUDER, QUIETER }
 
     static final class Station {
         final String name, address;
@@ -35,9 +36,14 @@ final class RadioStations {
     }
 
     static Command parse(String value) {
-        String text = normalized(value);
+        String text = normalized(value).replaceFirst("^por favor ", "").replaceFirst(" por favor$", "");
+        if (DEMO_COMMAND.matcher(text).matches()) return new Command(Action.DEMO, null);
+        if (text.matches("(?:(?:ligue|liga|ligar|bota|bote|poe) )?(?:a )?radio(?: ao vivo)?")) return new Command(Action.TUNE, null);
         Matcher tune = TUNE.matcher(text);
-        if (tune.matches()) return new Command(Action.TUNE, tune.group(1));
+        if (tune.matches()) {
+            String station = tune.group(1);
+            return new Command(Action.TUNE, "ao vivo".equals(station) ? null : station);
+        }
         switch (text) {
             case "pausa": case "pause": case "pause a radio": case "pausa a radio": case "pare a radio":
             case "para a radio": case "pare de tocar": return new Command(Action.PAUSE, null);
@@ -53,6 +59,8 @@ final class RadioStations {
             default: return null;
         }
     }
+
+    static Station demo() { return new Station("Teste de som da Clô", DEMO); }
 
     static boolean valid(String address) {
         try {

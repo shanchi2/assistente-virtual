@@ -1,4 +1,4 @@
-# Clô 0.9
+# Clô 0.9.1
 
 Clô é a atendente virtual da CoisaPet. O aplicativo roda em Android 8 ou superior. A frase de ativação e a transcrição rodam no aparelho. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
 
@@ -21,9 +21,9 @@ A função do Supabase pede a resposta principal logo na primeira frase e um res
 
 ## Rádio e agenda no painel
 
-- Em **Rádio → Estações**, toque em **Teste de som (Clô)** para ouvir um trecho original incluído no app. Para rádio ao vivo, adicione o nome da estação e o endereço HTTPS direto de uma transmissão autorizada.
+- Em **Rádio → Estações**, toque em **Teste de som (Clô)** ou diga **“toca o teste de som”** para ouvir um trecho original incluído no app. Se ainda não houver estações salvas, **“toca a rádio”** toca o mesmo teste. Para rádio ao vivo, adicione o nome da estação e o endereço HTTPS direto de uma transmissão autorizada.
 - Diga **“toca a rádio [nome]”**, **“próxima estação”**, **“pause a rádio”**, **“retome a rádio”**, **“aumente o volume”** ou **“abaixe o volume”**. O painel também tem esses controles. A Clô abaixa o rádio enquanto escuta ou responde.
-- Em **Agenda → Conectar agenda**, autorize a leitura dos calendários que o Android já sincroniza. O painel mostra os próximos compromissos. Você pode dizer **“agenda de hoje”** ou **“próximo compromisso”**. Os dados de eventos são lidos e falados no próprio dispositivo.
+- Em **Agenda → Conectar agenda**, autorize a leitura dos calendários que o Android já sincroniza. O painel mostra os próximos compromissos. Você pode dizer **“leia minha agenda”**, **“agenda de hoje”** ou **“qual é meu próximo compromisso?”**. Os dados de eventos são lidos e falados no próprio dispositivo.
 - Em telas largas na horizontal, o relógio, o clima e a agenda ocupam cerca de 70% da largura. A escuta e o rádio ficam nos 30% restantes.
 
 ## Novidades da 0.5

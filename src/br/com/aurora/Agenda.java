@@ -7,6 +7,8 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.CalendarContract.Instances;
+import android.provider.CalendarContract.Calendars;
+import java.util.regex.Pattern;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -27,10 +29,33 @@ final class Agenda {
         return context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED;
     }
 
-    static boolean asked(String question) {
-        return RadioStations.normalized(question).matches(
-            "(?:minha agenda|agenda de hoje|(?:como esta|o que tem|tem algo) na minha agenda(?: hoje)?|"
-            + "(?:quais sao )?(?:meus )?compromissos (?:de )?hoje|(?:meu )?proximo compromisso)");
+    private static final Pattern REQUEST = Pattern.compile(
+        "^(?:(?:por favor|clo) )?(?:(?:leia|le|ler|mostre|mostra|abra|abre|consulte|consulta|veja|ve|ver) "
+        + "(?:(?:pra mim|para mim) )?(?:(?:a|na) )?)?"
+        + "(?:(?:minha |a )?agenda(?: (?:de )?hoje)?|"
+        + "(?:(?:como esta|o que (?:eu )?tenho|o que tem|tem algo) (?:hoje )?na (?:minha )?agenda(?: hoje)?)|"
+        + "(?:(?:quais sao )?(?:os |meus )?compromissos (?:de )?hoje)|"
+        + "(?:(?:qual e )?(?:o )?(?:meu )?proximo compromisso))(?: por favor)?$");
+
+    static boolean asked(String question) { return REQUEST.matcher(RadioStations.normalized(question)).matches(); }
+
+    static boolean hasCalendars(Context context) {
+        try (Cursor rows = context.getContentResolver().query(Calendars.CONTENT_URI,
+            new String[]{Calendars._ID}, Calendars.VISIBLE + " = 1 AND " + Calendars.SYNC_EVENTS + " = 1",
+            null, null)) {
+            return rows != null && rows.moveToFirst();
+        }
+    }
+
+    static String spoken(List<Entry> entries, boolean today, boolean nextOnly) {
+        if (entries.isEmpty()) return today ? "Sem compromissos restantes hoje." : "Sem compromissos nos próximos dias.";
+        if (nextOnly || entries.size() == 1) {
+            Entry first = entries.get(0);
+            return "Próximo compromisso: " + first.title + ". " + first.time + ".";
+        }
+        StringBuilder reply = new StringBuilder(today ? "Hoje, você tem: " : "Seus próximos compromissos são: ");
+        for (Entry entry : entries) reply.append(entry.title).append(", ").append(entry.time).append(". ");
+        return reply.toString().trim();
     }
 
     static List<Entry> upcoming(Context context, boolean todayOnly) {
