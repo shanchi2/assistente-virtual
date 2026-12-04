@@ -31,7 +31,8 @@ public final class VoiceService extends Service {
     private static final String COMMAND_PHRASES = "[\"que horas são\",\"qual é a hora\","
         + "\"que dia é hoje\",\"qual é a data de hoje\",\"data de hoje\",\"quem é você\",\"qual é seu nome\","
         + "\"pause a música\",\"pause a rádio\",\"retome a música\",\"próxima faixa\",\"faixa anterior\","
-        + "\"aumente o volume\",\"abaixe o volume\",\"abre a rádio\",\"abra a rádio\",\"[unk]\"]";
+        + "\"aumente o volume\",\"abaixe o volume\",\"abre a rádio\",\"toca a rádio\",\"próxima estação\","
+        + "\"próxima rádio\",\"agenda de hoje\",\"minha agenda\",\"próximo compromisso\",\"[unk]\"]";
     // Restrict sound-alike correction to a standalone sports scheduling question.
     private static final Pattern NFL_SCHEDULE = Pattern.compile(
         "^(?:(?:hoje|amanhã)\\s+)?(?:(?:tem|terá|vai ter|haverá|há)\\s+)?"
@@ -53,10 +54,8 @@ public final class VoiceService extends Service {
     private Online online;
     private boolean answering;
     static volatile boolean active;
-    static volatile boolean panelVisible;
     static volatile boolean listeningToQuestion;
     static volatile float microphoneLevel;
-    static volatile MediaAccess.Launch pendingLaunch;
     private AudioFocusRequest audioFocus;
     static volatile String status = "Escuta desativada.";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -283,6 +282,7 @@ public final class VoiceService extends Service {
     private void beginQuestion() {
         if (!running) return;
         paused = true;
+        RadioService.duck(true);
         getSystemService(AudioManager.class).requestAudioFocus(audioFocus);
         listeningToQuestion = true;
         microphoneLevel = 0;
@@ -298,8 +298,8 @@ public final class VoiceService extends Service {
     private void finishCapture(String localText, byte[] recording) {
         String corrected = correctSpokenQuestion(localText);
         boolean nflSchedule = NFL_SCHEDULE.matcher(corrected).matches();
-        String command = MediaAccess.normalize(corrected);
-        boolean mediaCommand = MediaAccess.command(command) != null || MediaAccess.spotifyCommand(command) != null || MediaAccess.launchFor(corrected, command) != null;
+        RadioStations.Command radio = RadioStations.parse(corrected);
+        boolean mediaCommand = radio != null && radio.action != RadioStations.Action.TUNE || Agenda.asked(corrected);
         listeningToQuestion = false;
         microphoneLevel = 0;
         commandUntil = 0;
@@ -342,14 +342,18 @@ public final class VoiceService extends Service {
         String transcript = question.replace("[unk]", "").trim();
         lastQuestion = transcript;
         lastAnswer = null;
-        if (handleMedia(transcript)) return;
+        if (handleRadio(transcript)) return;
+        if (Agenda.asked(transcript)) {
+            answerAgenda(transcript);
+            return;
+        }
         String local = localAnswer(question);
         if (local != null) {
             showAndSpeak(new Online.Answer(local));
             return;
         }
         if (transcript.isEmpty()) {
-            showAndSpeak(new Online.Answer("Não consegui entender. Você pode repetir ou digitar a pergunta."));
+            showAndSpeak(new Online.Answer("Não consegui entender. Pode repetir a pergunta?"));
             return;
         }
         status = "Consultando a internet…";
@@ -371,52 +375,52 @@ public final class VoiceService extends Service {
     }
 
     private boolean isLocalCommand(String text) {
-        String command = MediaAccess.normalize(text.replace("[unk]", ""));
-        return localAnswer(text) != null || MediaAccess.command(command) != null || MediaAccess.spotifyCommand(command) != null
-            || MediaAccess.launchFor(text, command) != null;
+        String command = text.replace("[unk]", "").trim();
+        return localAnswer(text) != null || RadioStations.parse(command) != null || Agenda.asked(command);
     }
 
-    private boolean handleMedia(String transcript) {
-        String normalized = MediaAccess.normalize(transcript);
-        MediaAccess.Command spotifyCommand = MediaAccess.spotifyCommand(normalized);
-        if (spotifyCommand != null) {
-            Spotify spotify = new Spotify(this);
-            if (!spotify.connected()) {
-                showAndSpeak(new Online.Answer("Conecte sua conta no cartão do Spotify."));
-                return true;
-            }
-            status = "Enviando comando ao Spotify…";
-            network.execute(() -> {
-                try {
-                    spotify.control(spotifyCommand);
-                    main.post(() -> {
-                        if (!running) return;
-                        lastAnswer = new Online.Answer("Controle enviado ao Spotify.");
-                        resumeListening();
-                    });
-                } catch (Exception failure) {
-                    main.post(() -> showAndSpeak(new Online.Answer(Spotify.message(failure))));
-                }
-            });
-            return true;
-        }
-        MediaAccess.Command command = MediaAccess.command(normalized);
-        if (command != null) {
-            MediaAccess.control(this, command);
-            lastAnswer = new Online.Answer("Controle de mídia enviado.");
+    private boolean handleRadio(String transcript) {
+        RadioStations.Command command = RadioStations.parse(transcript);
+        if (command == null) return false;
+        String hint = RadioService.command(this, command);
+        if (hint.isEmpty()) {
+            lastAnswer = new Online.Answer("Controle de rádio enviado.");
             resumeListening();
-            return true;
+        } else {
+            showAndSpeak(new Online.Answer(hint));
         }
-        MediaAccess.Launch launch = MediaAccess.launchFor(transcript, normalized);
-        if (launch == null) return false;
-        if (!panelVisible) {
-            showAndSpeak(new Online.Answer("Abra o painel da Clô para iniciar " + MediaAccess.name(launch.application) + "."));
-            return true;
-        }
-        lastAnswer = new Online.Answer("Abrindo " + MediaAccess.name(launch.application) + ".");
-        pendingLaunch = launch;
-        resumeListening();
         return true;
+    }
+
+    private void answerAgenda(String transcript) {
+        if (!Agenda.allowed(this)) {
+            showLocal(new Online.Answer("Autorize a leitura no cartão Agenda."));
+            return;
+        }
+        status = "Lendo a agenda…";
+        network.execute(() -> {
+            String reply;
+            try {
+                boolean today = RadioStations.normalized(transcript).contains("hoje");
+                java.util.List<Agenda.Entry> entries = Agenda.upcoming(this, today);
+                if (entries.isEmpty()) reply = today ? "Sem compromissos restantes hoje." : "Sem compromissos nos próximos dias.";
+                else {
+                    Agenda.Entry first = entries.get(0);
+                    reply = "Próximo compromisso: " + first.title + ". " + first.time + ".";
+                    if (today && entries.size() > 1) reply += " Você ainda tem outros compromissos hoje.";
+                }
+            } catch (RuntimeException failure) {
+                reply = "Não consegui ler a agenda do Android.";
+            }
+            Online.Answer result = new Online.Answer(reply);
+            main.post(() -> showLocal(result));
+        });
+    }
+
+    private void showLocal(Online.Answer answer) {
+        if (!running) return;
+        lastAnswer = answer;
+        speak(answer.text);
     }
 
     private void showAndSpeak(Online.Answer answer) {
@@ -553,6 +557,7 @@ public final class VoiceService extends Service {
 
     private void releaseFocus() {
         if (audioFocus != null) getSystemService(AudioManager.class).abandonAudioFocusRequest(audioFocus);
+        RadioService.duck(false);
     }
 
     private File prepareModel() throws IOException {
@@ -590,7 +595,6 @@ public final class VoiceService extends Service {
         active = false;
         listeningToQuestion = false;
         microphoneLevel = 0;
-        pendingLaunch = null;
         releaseFocus();
         network.shutdownNow();
         clearPlayer();

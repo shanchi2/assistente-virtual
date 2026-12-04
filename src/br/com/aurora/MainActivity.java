@@ -47,9 +47,11 @@ public final class MainActivity extends Activity {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", PT);
     private final ExecutorService dashboardNetwork = Executors.newSingleThreadExecutor();
     private TextView status, clock, date, weather, weatherCity;
-    private Button listenButton;
-    private MediaPanel mediaPanel;
-    private SpotifyPanel spotifyPanel;
+    private android.widget.ImageButton listenButton;
+    private RadioPanel radioPanel;
+    private LinearLayout agendaEntries;
+    private Button agendaPermission;
+    private long nextAgenda;
     private Waveform waveform;
     private View statusDot;
     private long clockMinute = Long.MIN_VALUE;
@@ -62,11 +64,8 @@ public final class MainActivity extends Activity {
     private String renderedQuestion = "";
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
-            MediaAccess.Launch launch = VoiceService.pendingLaunch;
-            if (launch != null && VoiceService.panelVisible) {
-                VoiceService.pendingLaunch = null;
-                mediaPanel.open(launch);
-            }
+            radioPanel.render();
+            if (android.os.SystemClock.elapsedRealtime() >= nextAgenda) refreshAgenda();
             boolean capturing = VoiceService.listeningToQuestion;
             if (capturing != (waveform.getVisibility() == View.VISIBLE)) {
                 waveform.setVisibility(capturing ? View.VISIBLE : View.GONE);
@@ -91,7 +90,8 @@ public final class MainActivity extends Activity {
             boolean active = VoiceService.active;
             if (active != isListening) {
                 isListening = active;
-                listenButton.setText(active ? "Desativar escuta" : "Ativar escuta");
+                listenButton.setContentDescription(active ? "Desativar escuta" : "Ativar escuta");
+                listenButton.setImageTintList(ColorStateList.valueOf(active ? 0xFF8EF3D3 : ACCENT));
             }
             if (rendered != VoiceService.lastAnswer || !renderedQuestion.equals(VoiceService.lastQuestion)) {
                 rendered = VoiceService.lastAnswer;
@@ -104,7 +104,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
+            && getResources().getConfiguration().screenWidthDp >= 700;
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
         getWindow().getDecorView().setSystemUiVisibility(0);
@@ -128,6 +129,19 @@ public final class MainActivity extends Activity {
         brand.addView(name);
         brand.addView(label("Atendente virtual da CoisaPet", 14, MUTED));
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        listenButton = new android.widget.ImageButton(this);
+        listenButton.setImageResource(android.R.drawable.ic_btn_speak_now);
+        listenButton.setImageTintList(ColorStateList.valueOf(ACCENT));
+        listenButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x559A7BDF), surface(0xFF3B3159, 17), null));
+        listenButton.setPadding(dp(10), dp(10), dp(10), dp(10));
+        listenButton.setContentDescription("Ativar escuta");
+        listenButton.setOnClickListener(view -> {
+            if (VoiceService.active) stopService(new Intent(this, VoiceService.class));
+            else activate();
+        });
+        LinearLayout.LayoutParams mic = new LinearLayout.LayoutParams(dp(52), dp(52));
+        mic.rightMargin = dp(8);
+        top.addView(listenButton, mic);
         top.addView(button("Ajustes", false, view -> settings()));
         panel.addView(top);
 
@@ -136,8 +150,8 @@ public final class MainActivity extends Activity {
         LinearLayout glance = column();
         LinearLayout talk = column();
         if (landscape) {
-            grid.addView(glance, new LinearLayout.LayoutParams(0, -2, 1.05f));
-            LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 1f);
+            grid.addView(glance, new LinearLayout.LayoutParams(0, -2, 7f));
+            LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 3f);
             right.leftMargin = dp(16);
             grid.addView(talk, right);
         } else {
@@ -148,27 +162,33 @@ public final class MainActivity extends Activity {
         boolean tablet = getResources().getConfiguration().smallestScreenWidthDp >= 600;
         FrameLayout clockTile = photoTile("clo-lake.jpg", 0x66091A28, 0xEC111524);
         LinearLayout.LayoutParams clockSize = spaced(-1);
-        clockSize.height = dp(landscape && tablet ? 282 : 219);
+        clockSize.height = dp(landscape && tablet ? 342 : 248);
         glance.addView(clockTile, clockSize);
         LinearLayout timeCard = column();
         timeCard.setGravity(Gravity.BOTTOM);
         timeCard.setPadding(dp(23), dp(24), dp(23), dp(22));
         clockTile.addView(timeCard, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         clock = label("", 96, TEXT);
-        clock.setAutoSizeTextTypeUniformWithConfiguration(42, landscape && tablet ? 114 : 96, 2,
+        clock.setAutoSizeTextTypeUniformWithConfiguration(42, landscape && tablet ? 164 : 108, 2,
             android.util.TypedValue.COMPLEX_UNIT_SP);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setSingleLine(true);
         clock.setLetterSpacing(-0.045f);
         date = label("", 17, ACCENT);
         clock.setIncludeFontPadding(false);
-        timeCard.addView(clock, new LinearLayout.LayoutParams(-1, dp(landscape && tablet ? 122 : 101)));
+        timeCard.addView(clock, new LinearLayout.LayoutParams(-1, dp(landscape && tablet ? 172 : 114)));
         timeCard.addView(date);
 
         FrameLayout weatherTile = photoTile("clo-dawn.jpg", 0xBD253554, 0xF0192637);
         LinearLayout.LayoutParams weatherSize = spaced(-1);
-        weatherSize.height = dp(112);
-        glance.addView(weatherTile, weatherSize);
+        weatherSize.height = dp(landscape && tablet ? 156 : 126);
+        LinearLayout summary = landscape && tablet ? row() : column();
+        glance.addView(summary);
+        if (landscape && tablet) {
+            weatherSize.width = 0;
+            weatherSize.weight = 1.12f;
+        }
+        summary.addView(weatherTile, weatherSize);
         LinearLayout weatherCard = column();
         weatherCard.setPadding(dp(19), dp(18), dp(19), dp(18));
         weatherTile.addView(weatherCard, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
@@ -176,12 +196,21 @@ public final class MainActivity extends Activity {
         weatherRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout weatherText = column();
         weatherCity = label("Clima de hoje", 15, ACCENT);
-        weather = label("", 21, TEXT);
+        weather = label("", 29, TEXT);
         weatherText.addView(weatherCity);
         weatherText.addView(weather);
         weatherRow.addView(weatherText, new LinearLayout.LayoutParams(0, -2, 1));
         weatherRow.addView(button("Cidade", false, view -> chooseCity()));
         weatherCard.addView(weatherRow);
+        LinearLayout agendaCard = card(summary);
+        if (landscape && tablet) {
+            LinearLayout.LayoutParams agendaSize = spaced(0);
+            agendaSize.weight = 1f;
+            agendaSize.leftMargin = dp(12);
+            agendaCard.setLayoutParams(agendaSize);
+            agendaCard.setMinimumHeight(dp(156));
+        }
+        buildAgenda(agendaCard);
 
 
         LinearLayout controls = card(talk);
@@ -198,58 +227,13 @@ public final class MainActivity extends Activity {
         controls.addView(indicator);
         waveform = new Waveform(this);
         waveform.setVisibility(View.GONE);
-        controls.addView(waveform, new LinearLayout.LayoutParams(-1, dp(60)));
-        listenButton = button("Ativar escuta", true, view -> {
-            if (VoiceService.active) stopService(new Intent(this, VoiceService.class));
-            else activate();
-        });
-        LinearLayout actions = row();
-        actions.addView(listenButton, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams manual = new LinearLayout.LayoutParams(-2, -2);
-        manual.leftMargin = dp(8);
-        actions.addView(button("Falar agora", false, view -> {
-            if (!VoiceService.active) {
-                Toast.makeText(this, "Ative a escuta primeiro.", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            startService(new Intent(this, VoiceService.class).setAction("listen_once"));
-        }), manual);
-        controls.addView(actions, spaced(-1));
-        controls.addView(label("Diga “Oi, Clô” e fale depois do bip.", 14, MUTED));
-        EditText question = new EditText(this);
-        question.setHint("Digite uma pergunta");
-        question.setSingleLine(true);
-        question.setTextColor(TEXT);
-        question.setHintTextColor(MUTED);
-        question.setBackgroundTintList(ColorStateList.valueOf(ACCENT));
-        LinearLayout composer = row();
-        composer.setGravity(Gravity.CENTER_VERTICAL);
-        composer.addView(question, new LinearLayout.LayoutParams(0, -2, 1));
-        composer.addView(button("Enviar", false, view -> {
-            String value = question.getText().toString().trim();
-            if (value.isEmpty()) return;
-            if (!VoiceService.active) {
-                Toast.makeText(this, "Ative a escuta e aguarde a Clô ficar pronta.", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (value.length() > 1000) {
-                question.setError("Use até 1.000 caracteres.");
-                return;
-            }
-            startService(new Intent(this, VoiceService.class).setAction("ask").putExtra("question", value));
-            question.setText("");
-            question.clearFocus();
-            getSystemService(android.view.inputmethod.InputMethodManager.class)
-                .hideSoftInputFromWindow(question.getWindowToken(), 0);
-        }));
-        controls.addView(composer, spaced(-1));
-        resultPanel = card(talk);
+        controls.addView(waveform, new LinearLayout.LayoutParams(-1, dp(64)));
+        resultPanel = card(landscape ? glance : talk);
         GradientDrawable answerBackground = surface(0xFF201E35, 24);
         answerBackground.setStroke(dp(1), 0x665F5090);
         resultPanel.setBackground(answerBackground);
         resultPanel.setVisibility(View.GONE);
-        mediaPanel = new MediaPanel(this, card(talk));
-        spotifyPanel = new SpotifyPanel(this, card(talk));
+        radioPanel = new RadioPanel(this, card(talk));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -258,7 +242,6 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
         applyDeskMode();
         refreshWeather();
-        handleSignIn(getIntent());
     }
 
     private FrameLayout photoTile(String asset, int top, int bottom) {
@@ -434,24 +417,55 @@ public final class MainActivity extends Activity {
         });
     }
 
-    @Override protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        handleSignIn(intent);
-    }
-
-    private void handleSignIn(Intent intent) {
-        if (intent == null || intent.getData() == null) return;
-        android.net.Uri redirect = intent.getData();
-        if ("br.com.aurora.spotify".equals(redirect.getScheme()) && "callback".equals(redirect.getHost())) {
-            intent.setData(null);
-            spotifyPanel.accept(redirect);
-        }
-    }
-
     @Override protected void onDestroy() {
-        spotifyPanel.close();
         dashboardNetwork.shutdownNow();
         super.onDestroy();
+    }
+
+    private void buildAgenda(LinearLayout card) {
+        TextView title = label("Agenda", 19, TEXT);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        card.addView(title);
+        agendaEntries = column();
+        card.addView(agendaEntries);
+        agendaPermission = button("Conectar agenda", false, view ->
+            new AlertDialog.Builder(this).setTitle("Agenda do dispositivo")
+                .setMessage("A Clô lê os próximos eventos dos calendários sincronizados, incluindo o Google. Esses dados ficam no dispositivo.")
+                .setPositiveButton("Permitir leitura", (dialog, which) ->
+                    requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 3))
+                .setNegativeButton("Cancelar", null).show());
+        card.addView(agendaPermission, spaced(-1));
+    }
+
+    private void refreshAgenda() {
+        nextAgenda = android.os.SystemClock.elapsedRealtime() + 120_000L;
+        if (!Agenda.allowed(this)) {
+            agendaEntries.removeAllViews();
+            agendaPermission.setVisibility(View.VISIBLE);
+            return;
+        }
+        agendaPermission.setVisibility(View.GONE);
+        dashboardNetwork.execute(() -> {
+            java.util.List<Agenda.Entry> upcoming;
+            try { upcoming = Agenda.upcoming(this, false); }
+            catch (RuntimeException unavailable) { upcoming = null; }
+            java.util.List<Agenda.Entry> result = upcoming;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                agendaEntries.removeAllViews();
+                if (result == null || result.isEmpty()) {
+                    agendaEntries.addView(label(result == null ? "Agenda indisponível" : "Sem compromissos próximos", 14, MUTED), spaced(-1));
+                    return;
+                }
+                for (int i = 0; i < Math.min(2, result.size()); i++) {
+                    Agenda.Entry entry = result.get(i);
+                    TextView item = label(entry.time + "  ·  " + entry.title, 14, TEXT);
+                    item.setMaxLines(2);
+                    item.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    agendaEntries.addView(item, spaced(-1));
+                }
+            });
+        });
     }
 
     private void showResult() {
@@ -521,6 +535,10 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(request, permissions, grants);
+        if (request == 3) {
+            refreshAgenda();
+            return;
+        }
         if (request == 2 || (request == 1 && grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED)) {
             getWindow().getDecorView().post(this::activate);
         } else if (request == 1) {
@@ -530,14 +548,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
-        VoiceService.panelVisible = true;
-        spotifyPanel.refresh();
+        nextAgenda = 0;
         refresh.run();
     }
 
     @Override protected void onStop() {
         status.removeCallbacks(refresh);
-        VoiceService.panelVisible = false;
         super.onStop();
     }
 }

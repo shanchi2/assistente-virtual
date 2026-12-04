@@ -1,4 +1,4 @@
-# Clô 0.8
+# Clô 0.9
 
 Clô é a atendente virtual da CoisaPet. O aplicativo roda em Android 8 ou superior. A frase de ativação e a transcrição rodam no aparelho. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
 
@@ -6,10 +6,10 @@ Clô é a atendente virtual da CoisaPet. O aplicativo roda em Android 8 ou super
 
 Baixe [Clo.apk](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Clo.apk) e abra o arquivo em **Arquivos → Downloads**. Se o Android pedir, permita a instalação pela fonte que abriu o APK. A versão foi assinada com a mesma chave de teste da 0.1 e pode ser instalada por cima.
 
-1. Abra o app, toque em **Ativar escuta** e permita o microfone e as notificações.
-2. Diga **“Oi, Clô”**, espere o bip e faça sua pergunta. Também dá para digitar quando a escuta estiver pronta. Pergunte “Quem é você?” para ouvir a apresentação da Clô.
+1. Abra o app, toque no **ícone do microfone** e permita o microfone e as notificações.
+2. Diga **“Oi, Clô”**, espere o bip e faça sua pergunta. Pergunte “Quem é você?” para ouvir a apresentação da Clô.
 3. Experimente **“Que horas são?”**, **“Qual é a data de hoje?”** ou **“Chove hoje em Cafelândia, São Paulo?”**. Para cidades com o mesmo nome, inclua o estado. A previsão de hoje usa a chance máxima diária de precipitação do Open-Meteo.
-4. Use **Desativar escuta** no app ou na notificação para parar.
+4. Toque de novo no microfone ou use **Desativar** na notificação para parar.
 
 O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas gerais e pesquisar preços, configure a IA conforme a seção abaixo. A tela mostra a pergunta entendida e a resposta. A busca continua disponível para informações atuais, e as respostas são exibidas e faladas sem referências. Se aparecer “Voz indisponível”, instale a voz em português do Brasil nas configurações de conversão de texto em fala.
 
@@ -19,16 +19,16 @@ O bip de ativação é curto e o microfone passa para a pergunta cerca de 115 ms
 
 A função do Supabase pede a resposta principal logo na primeira frase e um resumo curto para explicações longas. Atualize o código da função para aplicar o novo padrão.
 
-## Spotify e Rádio Ao Vivo
+## Rádio e agenda no painel
 
-- Abra o Spotify ou o Rádio Ao Vivo pelo cartão **Mídia**, inicie a reprodução e volte ao painel. A Clô envia comandos de mídia padrão ao player ativo do Android sem solicitar acesso às notificações.
-- Use os botões do painel ou diga **“próxima faixa”**, **“faixa anterior”**, **“pause a música”**, **“retome a música”**, **“aumente o volume”** e **“abaixe o volume”**. O volume atua na mídia do Android. O suporte aos botões de faixa depende do player.
-- **“Abre a rádio”** abre o aplicativo Radio Brasil da AppMind, ligado ao [Rádio Ao Vivo](https://www.radio-ao-vivo.com/). Use o botão para abrir o Spotify ou diga **“procura Legião Urbana no Spotify”** com o painel aberto. A seleção inicial da faixa ou estação é feita no respectivo app. O reconhecimento por IA ajuda a transcrever “Spotify”.
-- Depois de “Oi, Clô”, o painel mostra barras que reagem ao microfone e o bip toca com mais intensidade, respeitando o volume de mídia. O Android pode baixar temporariamente a reprodução durante a escuta.
+- Em **Rádio → Estações**, toque em **Teste de som (Clô)** para ouvir um trecho original incluído no app. Para rádio ao vivo, adicione o nome da estação e o endereço HTTPS direto de uma transmissão autorizada.
+- Diga **“toca a rádio [nome]”**, **“próxima estação”**, **“pause a rádio”**, **“retome a rádio”**, **“aumente o volume”** ou **“abaixe o volume”**. O painel também tem esses controles. A Clô abaixa o rádio enquanto escuta ou responde.
+- Em **Agenda → Conectar agenda**, autorize a leitura dos calendários que o Android já sincroniza. O painel mostra os próximos compromissos. Você pode dizer **“agenda de hoje”** ou **“próximo compromisso”**. Os dados de eventos são lidos e falados no próprio dispositivo.
+- Em telas largas na horizontal, o relógio, o clima e a agenda ocupam cerca de 70% da largura. A escuta e o rádio ficam nos 30% restantes.
 
 ## Novidades da 0.5
 
-- O aplicativo corrige “tem jogo da fé hoje?” para “tem jogo da NFL hoje?” quando reconhece esse padrão numa pergunta falada. Perguntas digitadas ficam como escritas.
+- O aplicativo corrige “tem jogo da fé hoje?” para “tem jogo da NFL hoje?” quando reconhece esse padrão numa pergunta falada.
 - A Clô responde de forma mais breve e omite links e referências. Para usar o novo padrão de respostas no Supabase, atualize o código da função e faça deploy novamente.
 
 ## Painel de mesa e voz
@@ -67,13 +67,5 @@ A pasta `server/` contém um servidor Python que chama a API Responses da OpenAI
 Use Bash, JDK 17 ou 21, curl, zip, unzip e o Android SDK com plataforma 35 e Build Tools 35.0.0. Configure `ANDROID_HOME` ou `ANDROID_SDK_ROOT` e execute `./build.sh`. O script baixa as bibliotecas e o modelo e gera `Aurora.apk`, assinado para testes. Guarde a mesma chave para atualizar versões que você compilar.
 
 O [ZIP com o código](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/downloads/Aurora-codigo.zip) também inclui o servidor.
-
-## Spotify, YouTube e painel 0.8
-
-Para conectar uma conta Spotify de teste, crie um aplicativo com **Web API** no [Spotify for Developers](https://developer.spotify.com/dashboard) e registre `br.com.aurora.spotify://callback` como **Redirect URI**. No cartão **Spotify → Conectar**, informe o **Client ID** e autorize o acesso pelo navegador. Use Spotify Premium para o controle por Spotify Connect. Em modo de desenvolvimento, o proprietário do aplicativo precisa de Premium e a conta que vai testar precisa estar autorizada no aplicativo do Spotify.
-
-O cartão exibe até cinco faixas recentes da conta. Abra o Spotify no dispositivo desejado e comece a reprodução para usá-lo como player ativo. Toque numa faixa recente para reproduzi-la nesse dispositivo ou use os controles. O Spotify pode restringir o volume de alguns dispositivos. Pela voz, use **“próxima faixa no Spotify”** para direcionar o comando à integração.
-
-O atalho **YouTube** abre o aplicativo ou o navegador. Pelo microfone, diga **“procura jazz no YouTube”** para abrir a busca.
 
 Fotos do painel disponíveis no Pexels: [James Wheeler](https://www.pexels.com/photo/lake-and-mountain-417074/) e [Oskar Gross](https://www.pexels.com/photo/sunrise-over-mountain-lake-with-forest-38014054/).

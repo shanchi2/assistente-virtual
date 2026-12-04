@@ -15,7 +15,7 @@ curl -fLsS "$maven/com/alphacephei/vosk-android/0.3.47/vosk-android-0.3.47.aar" 
 curl -fLsS "$maven/net/java/dev/jna/jna/5.13.0/jna-5.13.0.aar" -o "$tmp/jna.aar"
 curl -fLsS https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip -o "$tmp/assets/model.zip"
 cp third-party/* "$tmp/assets/"
-cp dashboard/*.jpg "$tmp/assets/"
+cp dashboard/*.jpg dashboard/*.wav "$tmp/assets/"
 for lib in vosk jna; do
     unzip -p "$tmp/$lib.aar" classes.jar > "$tmp/$lib.jar"
 done
@@ -24,7 +24,7 @@ done
 "${jdk}jar" cf "$tmp/app.jar" -C "$tmp/classes" .
 "$tools/d8" --release --min-api 26 --lib "$platform" --output "$tmp/dex" \
     "$tmp/app.jar" "$tmp/vosk.jar" "$tmp/jna.jar"
-"$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -A "$tmp/assets" -o "$tmp/unsigned.apk"
+"$tools/aapt2" link -0 wav -I "$platform" --manifest AndroidManifest.xml -A "$tmp/assets" -o "$tmp/unsigned.apk"
 cp "$tmp"/dex/classes*.dex "$tmp/package/"
 for abi in arm64-v8a armeabi-v7a x86 x86_64; do
     mkdir -p "$tmp/package/lib/$abi"
