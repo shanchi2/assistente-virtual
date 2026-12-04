@@ -57,6 +57,8 @@ public final class MainActivity extends Activity {
     private long clockMinute = Long.MIN_VALUE;
     private boolean isListening;
     private boolean landscape;
+    private boolean compact;
+    private ScrollView answerScroll;
     private int forecastRequest;
     private long nextForecast;
     private LinearLayout resultPanel;
@@ -104,18 +106,22 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
-            && getResources().getConfiguration().screenWidthDp >= 700;
+        Configuration configuration = getResources().getConfiguration();
+        landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            && configuration.screenWidthDp >= 520;
+        compact = configuration.screenHeightDp < (landscape ? 560 : 760);
+        boolean smallTablet = configuration.screenWidthDp < 900;
+        int side = dp(compact ? 12 : 24);
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
         getWindow().getDecorView().setSystemUiVisibility(0);
         LinearLayout panel = column();
         panel.setBackgroundColor(BACKGROUND);
-        panel.setPadding(dp(24), dp(32), dp(24), dp(28));
+        panel.setPadding(side, dp(8), side, dp(8));
         panel.setOnApplyWindowInsetsListener((view, insets) -> {
-            panel.setPadding(dp(24) + insets.getSystemWindowInsetLeft(),
-                dp(12) + insets.getSystemWindowInsetTop(), dp(24) + insets.getSystemWindowInsetRight(),
-                dp(16) + insets.getSystemWindowInsetBottom());
+            panel.setPadding(side + insets.getSystemWindowInsetLeft(),
+                dp(8) + insets.getSystemWindowInsetTop(), side + insets.getSystemWindowInsetRight(),
+                dp(compact ? 6 : 12) + insets.getSystemWindowInsetBottom());
             return insets;
         });
         panel.setFocusableInTouchMode(true);
@@ -123,11 +129,11 @@ public final class MainActivity extends Activity {
         LinearLayout top = row();
         top.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout brand = column();
-        TextView name = label("Clô", 38, TEXT);
+        TextView name = label("Clô", compact ? 29 : 38, TEXT);
         name.setLetterSpacing(-0.035f);
         name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brand.addView(name);
-        brand.addView(label("Atendente virtual da CoisaPet", 14, MUTED));
+        if (!compact) brand.addView(label("Atendente virtual da CoisaPet", 14, MUTED));
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         listenButton = new android.widget.ImageButton(this);
         listenButton.setImageResource(android.R.drawable.ic_btn_speak_now);
@@ -152,100 +158,113 @@ public final class MainActivity extends Activity {
         panel.addView(top);
 
         LinearLayout grid = landscape ? row() : column();
-        panel.addView(grid);
+        panel.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout glance = column();
         LinearLayout talk = column();
         if (landscape) {
-            grid.addView(glance, new LinearLayout.LayoutParams(0, -2, 7f));
-            LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 3f);
-            right.leftMargin = dp(16);
+            grid.addView(glance, new LinearLayout.LayoutParams(0, -1, smallTablet ? 6.2f : 7f));
+            LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -1, smallTablet ? 3.8f : 3f);
+            right.leftMargin = dp(compact ? 8 : 16);
             grid.addView(talk, right);
         } else {
-            grid.addView(glance, new LinearLayout.LayoutParams(-1, -2));
-            grid.addView(talk, new LinearLayout.LayoutParams(-1, -2));
+            grid.addView(glance, new LinearLayout.LayoutParams(-1, 0, compact ? 0.48f : 0.53f));
+            grid.addView(talk, new LinearLayout.LayoutParams(-1, 0, compact ? 0.52f : 0.47f));
         }
 
-        boolean tablet = getResources().getConfiguration().smallestScreenWidthDp >= 600;
+        boolean tablet = configuration.smallestScreenWidthDp >= 600;
         FrameLayout clockTile = photoTile("clo-lake.jpg", 0x66091A28, 0xEC111524);
         LinearLayout.LayoutParams clockSize = spaced(-1);
-        clockSize.height = dp(landscape && tablet ? 342 : 248);
+        clockSize.height = 0;
+        clockSize.weight = 1f;
         glance.addView(clockTile, clockSize);
         LinearLayout timeCard = column();
         timeCard.setGravity(Gravity.BOTTOM);
-        timeCard.setPadding(dp(23), dp(24), dp(23), dp(22));
-        clockTile.addView(timeCard, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        timeCard.setPadding(dp(compact ? 12 : 23), dp(4), dp(compact ? 12 : 23), dp(compact ? 7 : 18));
+        clockTile.addView(timeCard, new FrameLayout.LayoutParams(-1, -1));
         clock = label("", 96, TEXT);
-        clock.setAutoSizeTextTypeUniformWithConfiguration(42, landscape && tablet ? 164 : 108, 2,
+        clock.setAutoSizeTextTypeUniformWithConfiguration(24, landscape && tablet ? 164 : 108, 2,
             android.util.TypedValue.COMPLEX_UNIT_SP);
+        clock.setGravity(Gravity.BOTTOM);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setSingleLine(true);
         clock.setLetterSpacing(-0.045f);
-        date = label("", 17, ACCENT);
+        date = label("", compact ? 13 : 17, ACCENT);
+        date.setSingleLine(true);
+        date.setEllipsize(android.text.TextUtils.TruncateAt.END);
         clock.setIncludeFontPadding(false);
-        timeCard.addView(clock, new LinearLayout.LayoutParams(-1, dp(landscape && tablet ? 172 : 114)));
+        timeCard.addView(clock, new LinearLayout.LayoutParams(-1, 0, 1));
         timeCard.addView(date);
 
         FrameLayout weatherTile = photoTile("clo-dawn.jpg", 0xBD253554, 0xF0192637);
-        LinearLayout.LayoutParams weatherSize = spaced(-1);
-        weatherSize.height = dp(landscape && tablet ? 156 : 126);
-        LinearLayout summary = landscape && tablet ? row() : column();
-        glance.addView(summary);
-        if (landscape && tablet) {
-            weatherSize.width = 0;
-            weatherSize.weight = 1.12f;
-        }
+        int summaryHeight = dp(compact ? 90 : 136);
+        LinearLayout summary = row();
+        glance.addView(summary, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams weatherSize = spaced(0);
+        weatherSize.height = summaryHeight;
+        weatherSize.weight = 1.12f;
         summary.addView(weatherTile, weatherSize);
         LinearLayout weatherCard = column();
-        weatherCard.setPadding(dp(19), dp(18), dp(19), dp(18));
+        weatherCard.setPadding(dp(compact ? 8 : 14), dp(4), dp(compact ? 8 : 14), dp(4));
         weatherTile.addView(weatherCard, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
         LinearLayout weatherRow = row();
         weatherRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout weatherText = column();
-        weatherCity = label("Clima de hoje", 15, ACCENT);
-        weather = label("", 29, TEXT);
+        weatherCity = label("Clima de hoje", compact ? 12 : 15, ACCENT);
+        weatherCity.setSingleLine(true);
+        weatherCity.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        weather = label("", compact ? 16 : 23, TEXT);
+        weather.setMaxLines(2);
+        weather.setEllipsize(android.text.TextUtils.TruncateAt.END);
         weatherText.addView(weatherCity);
         weatherText.addView(weather);
         weatherRow.addView(weatherText, new LinearLayout.LayoutParams(0, -2, 1));
-        weatherRow.addView(button("Cidade", false, view -> chooseCity()));
+        Button city = button(compact ? "⌖" : "Cidade", false, view -> chooseCity());
+        city.setContentDescription("Escolher cidade do clima");
+        if (compact) city.setPadding(dp(7), 0, dp(7), 0);
+        weatherRow.addView(city);
         weatherCard.addView(weatherRow);
         LinearLayout agendaCard = card(summary);
-        if (landscape && tablet) {
-            LinearLayout.LayoutParams agendaSize = spaced(0);
-            agendaSize.weight = 1f;
-            agendaSize.leftMargin = dp(12);
-            agendaCard.setLayoutParams(agendaSize);
-            agendaCard.setMinimumHeight(dp(156));
-        }
+        LinearLayout.LayoutParams agendaSize = spaced(0);
+        agendaSize.height = summaryHeight;
+        agendaSize.weight = 1f;
+        agendaSize.leftMargin = dp(compact ? 6 : 12);
+        agendaCard.setLayoutParams(agendaSize);
         buildAgenda(agendaCard);
 
 
         LinearLayout controls = card(talk);
         LinearLayout indicator = row();
         indicator.setGravity(Gravity.CENTER_VERTICAL);
-        indicator.setPadding(dp(12), dp(8), dp(12), dp(8));
+        indicator.setPadding(dp(9), dp(compact ? 4 : 8), dp(9), dp(compact ? 4 : 8));
         indicator.setBackground(surface(0xFF27263F, 16));
         statusDot = new View(this);
         LinearLayout.LayoutParams dotSize = new LinearLayout.LayoutParams(dp(8), dp(8));
         dotSize.rightMargin = dp(9);
         indicator.addView(statusDot, dotSize);
-        status = label("", 15, ACCENT);
+        status = label("", compact ? 12 : 15, ACCENT);
+        status.setMaxLines(compact ? 1 : 2);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         indicator.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
         controls.addView(indicator);
         waveform = new Waveform(this);
         waveform.setVisibility(View.GONE);
-        controls.addView(waveform, new LinearLayout.LayoutParams(-1, dp(64)));
-        resultPanel = card(landscape ? glance : talk);
-        GradientDrawable answerBackground = surface(0xFF201E35, 24);
-        answerBackground.setStroke(dp(1), 0x665F5090);
-        resultPanel.setBackground(answerBackground);
-        resultPanel.setVisibility(View.GONE);
+        controls.addView(waveform, new LinearLayout.LayoutParams(-1, dp(compact ? 25 : 48)));
         radioPanel = new RadioPanel(this, card(talk));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setClipToPadding(false);
-        scroll.addView(panel);
-        setContentView(scroll);
+        answerScroll = new ScrollView(this);
+        answerScroll.setFillViewport(true);
+        answerScroll.setVerticalScrollBarEnabled(true);
+        answerScroll.setBackground(surface(0xFF201E35, 20));
+        LinearLayout.LayoutParams answerSize = spaced(-1);
+        answerSize.height = 0;
+        answerSize.weight = 1;
+        talk.addView(answerScroll, answerSize);
+        resultPanel = column();
+        resultPanel.setPadding(dp(compact ? 9 : 14), dp(compact ? 5 : 10), dp(compact ? 9 : 14), dp(compact ? 5 : 10));
+        answerScroll.addView(resultPanel, new ScrollView.LayoutParams(-1, -2));
+        answerScroll.setVisibility(View.INVISIBLE);
+
+        setContentView(panel);
         applyDeskMode();
         refreshWeather();
     }
@@ -270,6 +289,8 @@ public final class MainActivity extends Activity {
         tile.addView(shade, new FrameLayout.LayoutParams(-1, -1));
         return tile;
     }
+
+    boolean compact() { return compact; }
 
     int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density + .5f);
@@ -302,13 +323,13 @@ public final class MainActivity extends Activity {
 
     LinearLayout.LayoutParams spaced(int width) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, -2);
-        params.topMargin = dp(12);
+        params.topMargin = dp(compact ? 5 : 10);
         return params;
     }
 
     private LinearLayout card(LinearLayout parent) {
         LinearLayout view = column();
-        view.setPadding(dp(20), dp(16), dp(20), dp(16));
+        view.setPadding(dp(compact ? 8 : 14), dp(compact ? 5 : 10), dp(compact ? 8 : 14), dp(compact ? 5 : 10));
         GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
             new int[]{0xFF30364F, SURFACE, 0xFF171C29});
         background.setCornerRadius(dp(27));
@@ -324,9 +345,10 @@ public final class MainActivity extends Activity {
         view.setAllCaps(false);
         view.setTextSize(14);
         view.setTextColor(primary ? BACKGROUND : TEXT);
-        view.setMinimumHeight(dp(48));
+        view.setMinimumHeight(dp(compact ? 36 : 44));
+        view.setMinHeight(dp(compact ? 36 : 44));
         view.setMinWidth(0);
-        view.setPadding(dp(14), 0, dp(14), 0);
+        view.setPadding(dp(compact ? 8 : 12), 0, dp(compact ? 8 : 12), 0);
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x449686BF),
             surface(primary ? ACCENT : Color.rgb(51, 51, 77), 16), null));
         view.setOnClickListener(action);
@@ -469,7 +491,7 @@ public final class MainActivity extends Activity {
                     agendaEntries.addView(label(message, 14, MUTED), spaced(-1));
                     return;
                 }
-                for (int i = 0; i < Math.min(2, result.size()); i++) {
+                for (int i = 0; i < Math.min(compact ? 1 : 2, result.size()); i++) {
                     Agenda.Entry entry = result.get(i);
                     TextView item = label(entry.time + "  ·  " + entry.title, 14, TEXT);
                     item.setMaxLines(2);
@@ -482,14 +504,19 @@ public final class MainActivity extends Activity {
 
     private void showResult() {
         resultPanel.removeAllViews();
-        resultPanel.setVisibility(renderedQuestion.isEmpty() ? View.GONE : View.VISIBLE);
-        if (renderedQuestion.isEmpty()) return;
-        resultPanel.addView(label(renderedQuestion, 14, ACCENT));
-        TextView result = label(rendered == null ? "Aguarde a resposta…" : rendered.text, 20, TEXT);
-        result.setPadding(0, dp(7), 0, 0);
-        result.setLineSpacing(dp(3), 1f);
+        boolean empty = renderedQuestion.isEmpty() && rendered == null;
+        answerScroll.setVisibility(empty ? View.INVISIBLE : View.VISIBLE);
+        if (empty) return;
+        if (!renderedQuestion.isEmpty()) {
+            TextView question = label(renderedQuestion, compact ? 11 : 13, ACCENT);
+            resultPanel.addView(question);
+        }
+        TextView result = label(rendered == null ? "Aguarde a resposta…" : rendered.text, compact ? 14 : 16, TEXT);
+        result.setPadding(0, dp(4), 0, 0);
+        result.setLineSpacing(dp(2), 1f);
         result.setTextIsSelectable(true);
         resultPanel.addView(result);
+        answerScroll.post(() -> answerScroll.scrollTo(0, 0));
     }
 
     private void configure() {

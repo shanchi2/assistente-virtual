@@ -1,4 +1,4 @@
-# Clô 0.9.1
+# Clô 0.9.2
 
 Clô é a atendente virtual da CoisaPet. O aplicativo roda em Android 8 ou superior. A frase de ativação e a transcrição rodam no aparelho. As respostas faladas usam uma voz local em português do Brasil fornecida pelo Android.
 
@@ -11,7 +11,7 @@ Baixe [Clo.apk](https://github.com/shanchi2/assistente-virtual/raw/refs/heads/do
 3. Experimente **“Que horas são?”**, **“Qual é a data de hoje?”** ou **“Chove hoje em Cafelândia, São Paulo?”**. Para cidades com o mesmo nome, inclua o estado. A previsão de hoje usa a chance máxima diária de precipitação do Open-Meteo.
 4. Toque de novo no microfone ou use **Desativar** na notificação para parar.
 
-O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas gerais e pesquisar preços, configure a IA conforme a seção abaixo. A tela mostra a pergunta entendida e a resposta. A busca continua disponível para informações atuais, e as respostas são exibidas e faladas sem referências. Se aparecer “Voz indisponível”, instale a voz em português do Brasil nas configurações de conversão de texto em fala.
+O clima precisa de internet e funciona sem conta ou chave. Para usar perguntas gerais e pesquisar preços, configure a IA conforme a seção abaixo. A tela mostra a pergunta entendida e a resposta no cartão abaixo do rádio. A home ocupa a tela inteira, e textos longos rolam apenas dentro desse cartão. A busca continua disponível para informações atuais, e as respostas são exibidas e faladas sem referências. Se aparecer “Voz indisponível”, instale a voz em português do Brasil nas configurações de conversão de texto em fala.
 
 ## Escuta mais rápida
 

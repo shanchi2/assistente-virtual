@@ -27,9 +27,11 @@ final class RadioPanel {
         head.addView(activity.button("Estações", false, view -> stations()));
         card.addView(head);
         name = activity.label("", 16, MainActivity.TEXT);
-        name.setMaxLines(2);
+        name.setMaxLines(activity.compact() ? 1 : 2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status = activity.label("", 13, MainActivity.MUTED);
+        status.setMaxLines(activity.compact() ? 1 : 2);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         card.addView(name, activity.spaced(-1));
         card.addView(status);
 
@@ -37,15 +39,20 @@ final class RadioPanel {
         action(controls, "⏮", "Estação anterior", RadioStations.Action.PREVIOUS);
         play = action(controls, "▶", "Reproduzir", null);
         action(controls, "⏭", "Próxima estação", RadioStations.Action.NEXT);
-        card.addView(controls, activity.spaced(-1));
-
-        LinearLayout volume = activity.row();
-        action(volume, "−", "Diminuir o volume", RadioStations.Action.QUIETER);
-        TextView volumeTitle = activity.label("Volume", 13, MainActivity.MUTED);
-        volumeTitle.setGravity(Gravity.CENTER);
-        volume.addView(volumeTitle, new LinearLayout.LayoutParams(0, -1, 1));
-        action(volume, "+", "Aumentar o volume", RadioStations.Action.LOUDER);
-        card.addView(volume, activity.spaced(-1));
+        if (activity.compact()) {
+            action(controls, "−", "Diminuir o volume", RadioStations.Action.QUIETER);
+            action(controls, "+", "Aumentar o volume", RadioStations.Action.LOUDER);
+            card.addView(controls, activity.spaced(-1));
+        } else {
+            card.addView(controls, activity.spaced(-1));
+            LinearLayout volume = activity.row();
+            action(volume, "−", "Diminuir o volume", RadioStations.Action.QUIETER);
+            TextView volumeTitle = activity.label("Volume", 13, MainActivity.MUTED);
+            volumeTitle.setGravity(Gravity.CENTER);
+            volume.addView(volumeTitle, new LinearLayout.LayoutParams(0, -1, 1));
+            action(volume, "+", "Aumentar o volume", RadioStations.Action.LOUDER);
+            card.addView(volume, activity.spaced(-1));
+        }
         render();
     }
 
