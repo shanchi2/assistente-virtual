@@ -161,76 +161,72 @@ public final class VoiceService extends Service {
             if (!running) return;
             status = WAITING;
             active = true;
-            short[] samples = new short[1600];
+            short[] samples = new short[320];
+            VoiceEndpoint endpoint = new VoiceEndpoint();
+            StringBuilder segments = new StringBuilder();
+            String localFallback = "";
             ByteBuffer capture = ByteBuffer.allocate(44 + 15 * 16000 * 2).order(ByteOrder.LITTLE_ENDIAN);
             capture.position(44);
             boolean recordQuestion = false;
             boolean capturing = false;
-            boolean audible = false;
+
             while (running) {
                 boolean discard = paused;
                 int count = microphone.read(samples, 0, samples.length);
                 if (count < 0) throw new IOException("Falha na leitura do microfone");
                 if (discard || paused || count == 0 || !running) continue;
                 long deadline = commandUntil;
-                if (deadline != 0) {
-                    double energy = 0;
-                    for (int index = 0; index < count; index++) {
-                        double sample = samples[index] / 32768.0;
-                        energy += sample * sample;
+                if (deadline == 0) {
+                    if (wake.acceptWaveForm(samples, count)) {
+                        handleWake(text(wake.getResult()));
+                        if (paused) wake.reset();
                     }
-                    microphoneLevel = (float) Math.min(1, Math.sqrt(energy / count) * 7);
+                    continue;
                 }
-                if (deadline != 0 && !capturing) {
+                if (!capturing) {
                     capturing = true;
                     capture.position(44);
                     recordQuestion = online.enabled("cloud_transcription");
-                    audible = false;
+                    endpoint.reset();
+                    segments.setLength(0);
+                    localFallback = "";
                 }
-                if (deadline != 0 && recordQuestion) {
-                    for (int index = 0; index < count && capture.remaining() >= 2; index++) {
-                        capture.putShort(samples[index]);
-                        if (Math.abs((int) samples[index]) > 600) audible = true;
-                    }
+
+                double energy = 0;
+                for (int index = 0; index < count; index++) {
+                    double sample = samples[index] / 32768.0;
+                    energy += sample * sample;
+                    if (recordQuestion && capture.remaining() >= 2) capture.putShort(samples[index]);
                 }
-                if (deadline != 0 && SystemClock.elapsedRealtime() > deadline) {
-                    if (recordQuestion && audible && capture.position() > 44) {
-                        finishCapture("", wav(capture));
-                        capturing = false;
-                        command.reset();
-                        local.reset();
-                        continue;
-                    }
-                    capturing = false;
+                float rms = (float) Math.sqrt(energy / count);
+                microphoneLevel = Math.min(1, rms * 7);
+                endpoint.add(rms, count);
+                if (local.acceptWaveForm(samples, count)) {
+                    String heard = text(local.getResult());
+                    if (isLocalCommand(heard)) localFallback = heard;
+                }
+                boolean end = command.acceptWaveForm(samples, count);
+                if (end) appendSegment(segments, text(command.getResult()));
+                boolean timedOut = SystemClock.elapsedRealtime() >= deadline;
+                boolean localReady = !recordQuestion && (end && segments.length() > 0
+                    || !localFallback.isEmpty() && segments.length() == 0
+                        && new JSONObject(command.getPartialResult()).optString("partial").isEmpty());
+                if (!(localReady || endpoint.ended() || endpoint.startTimedOut() || timedOut)) continue;
+
+                if (!end) appendSegment(segments, text(command.getFinalResult()));
+                String heard = segments.length() > 0 ? segments.toString() : localFallback;
+                if (!heard.isEmpty() || recordQuestion && endpoint.hasSpeech()) {
+                    finishCapture(heard, recordQuestion ? wav(capture) : null);
+                } else {
                     commandUntil = 0;
-                    command.reset();
-                    local.reset();
                     listeningToQuestion = false;
                     microphoneLevel = 0;
                     status = WAITING;
                     main.post(this::releaseFocus);
                 }
-                Recognizer recognizer = commandUntil == 0 ? wake : command;
-                boolean localEnd = recognizer == command && local.acceptWaveForm(samples, count);
-                boolean end = recognizer.acceptWaveForm(samples, count);
-                String localHeard = localEnd ? new JSONObject(local.getResult()).optString("text") : "";
-                if (end || (!localHeard.isEmpty() && isLocalCommand(localHeard)
-                        && new JSONObject(command.getPartialResult()).optString("partial").isEmpty())) {
-                    String heard = end ? new JSONObject(recognizer.getResult()).optString("text") : "";
-                    if (heard.isEmpty() && isLocalCommand(localHeard)) heard = localHeard;
-                    if (!heard.isEmpty()) {
-                        if (recognizer == command) {
-                            finishCapture(heard, recordQuestion ? wav(capture) : null);
-                            capturing = false;
-                        } else {
-                            handleWake(heard);
-                        }
-                        if (paused) {
-                            recognizer.reset();
-                            if (recognizer == command) local.reset();
-                        }
-                    }
-                }
+                capturing = false;
+                command.reset();
+                local.reset();
             }
         } catch (Exception | LinkageError failure) {
             android.util.Log.e("Aurora", "Falha na escuta", failure);
@@ -242,6 +238,16 @@ public final class VoiceService extends Service {
         } finally {
             if (microphone != null) microphone.release();
         }
+    }
+
+    private static String text(String result) throws org.json.JSONException {
+        return new JSONObject(result).optString("text").trim();
+    }
+
+    private static void appendSegment(StringBuilder buffer, String text) {
+        if (text.isEmpty()) return;
+        if (buffer.length() > 0) buffer.append(' ');
+        buffer.append(text);
     }
 
     private void handleWake(String heard) {
@@ -259,13 +265,13 @@ public final class VoiceService extends Service {
         getSystemService(AudioManager.class).requestAudioFocus(audioFocus);
         listeningToQuestion = true;
         microphoneLevel = 0;
-        tone.startTone(ToneGenerator.TONE_PROP_ACK, 230);
+        tone.startTone(ToneGenerator.TONE_PROP_ACK, 105);
         status = "Preparando o microfone…";
         main.postDelayed(() -> {
             commandUntil = SystemClock.elapsedRealtime() + 15000;
             status = "Pode falar.";
             paused = false;
-        }, 300);
+        }, 115);
     }
 
     private void finishCapture(String localText, byte[] recording) {

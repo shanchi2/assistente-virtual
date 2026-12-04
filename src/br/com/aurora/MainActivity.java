@@ -47,6 +47,8 @@ public final class MainActivity extends Activity {
     private Button listenButton;
     private MediaPanel mediaPanel;
     private Waveform waveform;
+    private View statusDot;
+    private long clockMinute = Long.MIN_VALUE;
     private boolean isListening;
     private boolean landscape;
     private int forecastRequest;
@@ -67,11 +69,21 @@ public final class MainActivity extends Activity {
                 if (capturing) waveform.invalidate();
             }
             String state = VoiceService.status;
-            status.setText(state.length() > 100 ? "Respondendo…" : state);
+            String statusText = state.length() > 100 ? "Respondendo…" : state;
+            if (!android.text.TextUtils.equals(status.getText(), statusText)) status.setText(statusText);
+            int signal = capturing ? 0xFF91F1D0 : VoiceService.active ? 0xFFC2A6FF : MUTED;
+            if (statusDot.getTag() == null || (int) statusDot.getTag() != signal) {
+                statusDot.setTag(signal);
+                statusDot.setBackground(surface(signal, 5));
+            }
             if (android.os.SystemClock.elapsedRealtime() >= nextForecast) refreshWeather();
-            LocalDateTime now = LocalDateTime.now();
-            clock.setText(now.format(TIME));
-            date.setText(now.format(DATE));
+            long minute = System.currentTimeMillis() / 60_000;
+            if (minute != clockMinute) {
+                clockMinute = minute;
+                LocalDateTime now = LocalDateTime.now();
+                clock.setText(now.format(TIME));
+                date.setText(now.format(DATE));
+            }
             boolean active = VoiceService.active;
             if (active != isListening) {
                 isListening = active;
@@ -82,7 +94,7 @@ public final class MainActivity extends Activity {
                 renderedQuestion = VoiceService.lastQuestion;
                 showResult();
             }
-            status.postDelayed(this, 400);
+            status.postDelayed(this, 120);
         }
     };
 
@@ -157,8 +169,17 @@ public final class MainActivity extends Activity {
         mediaPanel = new MediaPanel(this, card(glance));
 
         LinearLayout controls = card(talk);
+        LinearLayout indicator = row();
+        indicator.setGravity(Gravity.CENTER_VERTICAL);
+        indicator.setPadding(dp(12), dp(8), dp(12), dp(8));
+        indicator.setBackground(surface(0xFF27263F, 16));
+        statusDot = new View(this);
+        LinearLayout.LayoutParams dotSize = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotSize.rightMargin = dp(9);
+        indicator.addView(statusDot, dotSize);
         status = label("", 15, ACCENT);
-        controls.addView(status);
+        indicator.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+        controls.addView(indicator);
         waveform = new Waveform(this);
         waveform.setVisibility(View.GONE);
         controls.addView(waveform, new LinearLayout.LayoutParams(-1, dp(60)));
@@ -207,6 +228,9 @@ public final class MainActivity extends Activity {
         }));
         controls.addView(composer, spaced(-1));
         resultPanel = card(talk);
+        GradientDrawable answerBackground = surface(0xFF201E35, 24);
+        answerBackground.setStroke(dp(1), 0x665F5090);
+        resultPanel.setBackground(answerBackground);
         resultPanel.setVisibility(View.GONE);
 
         ScrollView scroll = new ScrollView(this);
@@ -378,7 +402,9 @@ public final class MainActivity extends Activity {
         resultPanel.setVisibility(renderedQuestion.isEmpty() ? View.GONE : View.VISIBLE);
         if (renderedQuestion.isEmpty()) return;
         resultPanel.addView(label(renderedQuestion, 14, ACCENT));
-        TextView result = label(rendered == null ? "Aguarde a resposta…" : rendered.text, 18, TEXT);
+        TextView result = label(rendered == null ? "Aguarde a resposta…" : rendered.text, 20, TEXT);
+        result.setPadding(0, dp(7), 0, 0);
+        result.setLineSpacing(dp(3), 1f);
         result.setTextIsSelectable(true);
         resultPanel.addView(result);
     }
